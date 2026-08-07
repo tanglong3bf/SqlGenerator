@@ -1,31 +1,10 @@
 /**
- * @mainpage SqlGenerator Documentation
- *
- * @brief A SQL statement generator with support for parameter substitution
- * and sub-SQL inclusion.
- *
- * The SqlGenerator class provides a framework for generating SQL statements
- * dynamically. It supports the use of parameters and the inclusion of sub-SQL
- * statements, which can be defined in a JSON configuration file. This allows
- * for more flexible and modular SQL statement generation.
- *
- * The code is structured around three main classes: `Token`, `Lexer`, and
- * `Parser`.
- * - `Token` represents a single token in the SQL statement.
- * - `Lexer` is responsible for breaking down the SQL statement into tokens.
- * - `Parser` processes the tokens to generate the final SQL statement,
- * substituting parameters and including sub-SQL statements as necessary.
- *
- * @note This document provides detailed descriptions of each class and method
- * in the SqlGenerator library.
- */
-/**
  * @file SqlGenerator.h
  * @brief Header file for the SqlGenerator class, which provides a framework
  * for generating SQL statements dynamically.
  *
  * @author tanglong3bf
- * @date 2025-02-15
+ * @date 2026-08-08
  * @version 0.6.4
  *
  * This header file contains the declarations for the SqlGenerator library,
@@ -145,7 +124,7 @@ inline std::string to_string(TokenType type)
  * @date 2025-02-05
  * @since 0.5.0
  */
-inline std::ostream& operator<<(std::ostream& os, const TokenType& type)
+inline std::ostream &operator<<(std::ostream &os, const TokenType &type)
 {
     os << to_string(type);
     return os;
@@ -176,7 +155,7 @@ class Token
      * @param type The type of the token.
      * @param value The value of the token (default is an empty string).
      */
-    Token(TokenType type, const std::string& value = "")
+    Token(TokenType type, const std::string &value = "")
         : type_(type), value_(value)
     {
     }
@@ -221,7 +200,7 @@ class Lexer
      * Initializes the Lexer with the given SQL statement.
      * @param sql The SQL statement to be tokenized.
      */
-    Lexer(const std::string& sql) : sql_(sql), pos_(0), parenDepth_(0)
+    Lexer(const std::string &sql) : sql_(sql), pos_(0), parenDepth_(0)
     {
     }
 
@@ -290,10 +269,10 @@ using ParamItem =
  * @param value The ParamItem to be converted.
  * @return bool The converted boolean value.
  *
- * @date 2025-02-11
+ * @date 2026-08-08
  * @since 0.5.2
  */
-bool toBool(const ParamItem& value);
+bool toBool(const ParamItem &value);
 
 /**
  * @class ASTNode
@@ -338,7 +317,7 @@ class ASTNode
      * @param params A list of parameters to be used in SQL generation.
      * @return std::string The generated SQL string.
      */
-    std::string generateSql(const ParamList& params = {}) const;
+    std::string generateSql(const ParamList &params = {}) const;
 
     /**
      * @brief Gets the value of the node.
@@ -348,7 +327,7 @@ class ASTNode
      * @param params A list of parameters that may affect the node's value.
      * @return ParamItem The value of the node.
      */
-    virtual ParamItem getValue(const ParamList& params = {}) const = 0;
+    virtual ParamItem getValue(const ParamList &params = {}) const = 0;
 
     /**
      * @brief Print the current node and its sibling nodes
@@ -361,7 +340,7 @@ class ASTNode
      * @date 2025-02-15
      * @since 0.6.4
      */
-    void print(std::vector<int>& indentFlags, bool isFirstLevel = false) const;
+    void print(std::vector<int> &indentFlags, bool isFirstLevel = false) const;
 
     /**
      * @brief Print the information of the current node
@@ -379,7 +358,7 @@ class ASTNode
      * @date 2025-02-15
      * @since 0.6.4
      */
-    void printIndent(std::vector<int>& indentFlags) const;
+    void printIndent(std::vector<int> &indentFlags) const;
 
     /**
      * @brief Return the name of the current node
@@ -410,7 +389,7 @@ using ASTNodePtr = std::shared_ptr<ASTNode>;
 class NormalTextNode : public ASTNode
 {
   public:
-    NormalTextNode(const std::string& text) : ASTNode(), text_(text)
+    NormalTextNode(const std::string &text) : ASTNode(), text_(text)
     {
     }
 
@@ -422,7 +401,7 @@ class NormalTextNode : public ASTNode
      *
      * @return ParamItem The text content of the node.
      */
-    virtual ParamItem getValue(const ParamList& = {}) const override
+    virtual ParamItem getValue(const ParamList & = {}) const override
     {
         return text_;
     }
@@ -464,7 +443,7 @@ class NumberNode : public ASTNode
      *
      * @return ParamItem The integer value of the node.
      */
-    virtual ParamItem getValue(const ParamList& = {}) const override
+    virtual ParamItem getValue(const ParamList & = {}) const override
     {
         return value_;
     }
@@ -494,7 +473,7 @@ class NumberNode : public ASTNode
 class StringNode : public ASTNode
 {
   public:
-    StringNode(const std::string& value) : ASTNode(), value_(value)
+    StringNode(const std::string &value) : ASTNode(), value_(value)
     {
     }
 
@@ -506,7 +485,7 @@ class StringNode : public ASTNode
      *
      * @return ParamItem The string value of the node.
      */
-    virtual ParamItem getValue(const ParamList& = {}) const override
+    virtual ParamItem getValue(const ParamList & = {}) const override
     {
         return value_;
     }
@@ -548,7 +527,7 @@ class NullNode : public ASTNode
      *
      * @return ParamItem std::nullopt, indicating no value.
      */
-    virtual ParamItem getValue(const ParamList& = {}) const override
+    virtual ParamItem getValue(const ParamList & = {}) const override
     {
         return std::nullopt;
     }
@@ -576,7 +555,7 @@ class NullNode : public ASTNode
 class VariableNode : public ASTNode
 {
   public:
-    VariableNode(const std::string& name) : ASTNode(), name_(name)
+    VariableNode(const std::string &name) : ASTNode(), name_(name)
     {
     }
 
@@ -594,7 +573,7 @@ class VariableNode : public ASTNode
      * @return ParamItem The value of the variable, or std::nullopt if not
      * found.
      */
-    virtual ParamItem getValue(const ParamList& params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params = {}) const override;
 
     virtual void printInner(std::vector<int> indentFlags) const override;
 
@@ -622,7 +601,7 @@ class VariableNode : public ASTNode
 class BinaryOpNode : public ASTNode
 {
   public:
-    BinaryOpNode(const ASTNodePtr& left, const ASTNodePtr& right)
+    BinaryOpNode(const ASTNodePtr &left, const ASTNodePtr &right)
         : ASTNode(), left_(left), right_(right)
     {
     }
@@ -651,7 +630,7 @@ class BinaryOpNode : public ASTNode
 class LogicalOpCode : public BinaryOpNode
 {
   public:
-    LogicalOpCode(const ASTNodePtr& left, const ASTNodePtr& right)
+    LogicalOpCode(const ASTNodePtr &left, const ASTNodePtr &right)
         : BinaryOpNode(left, right)
     {
     }
@@ -673,7 +652,7 @@ class LogicalOpCode : public BinaryOpNode
 class MemberNode : public BinaryOpNode
 {
   public:
-    MemberNode(const ASTNodePtr& object, const ASTNodePtr& member)
+    MemberNode(const ASTNodePtr &object, const ASTNodePtr &member)
         : BinaryOpNode(object, member)
     {
     }
@@ -690,7 +669,7 @@ class MemberNode : public BinaryOpNode
      * the object or member).
      * @return ParamItem The value of the member.
      */
-    virtual ParamItem getValue(const ParamList& params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params = {}) const override;
 
     virtual std::string nodeName() const override
     {
@@ -712,7 +691,7 @@ class MemberNode : public BinaryOpNode
 class ArrayNode : public BinaryOpNode
 {
   public:
-    ArrayNode(const ASTNodePtr& array, const ASTNodePtr& index)
+    ArrayNode(const ASTNodePtr &array, const ASTNodePtr &index)
         : BinaryOpNode(array, index)
     {
     }
@@ -730,7 +709,7 @@ class ArrayNode : public BinaryOpNode
      * the array or index).
      * @return ParamItem The value of the array element.
      */
-    virtual ParamItem getValue(const ParamList& params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params = {}) const override;
 
     virtual std::string nodeName() const override
     {
@@ -753,10 +732,11 @@ class ArrayNode : public BinaryOpNode
 class SubSqlNode : public ASTNode
 {
   public:
-    SubSqlNode(const std::string& name,
-               const std::function<std::string(const std::string&,
-                                               const ParamList&)>& subSqlGetter,
-               const std::unordered_map<std::string, ASTNodePtr>& params = {})
+    SubSqlNode(
+        const std::string &name,
+        const std::function<std::string(const std::string &, const ParamList &)>
+            &subSqlGetter,
+        const std::unordered_map<std::string, ASTNodePtr> &params = {})
         : ASTNode(), name_(name), subSqlGetter_(subSqlGetter), params_(params)
     {
     }
@@ -774,7 +754,7 @@ class SubSqlNode : public ASTNode
      * the sub-SQL query).
      * @return ParamItem The sub-SQL query as a string.
      */
-    virtual ParamItem getValue(const ParamList& params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params = {}) const override;
 
     virtual void printInner(std::vector<int> indentFlags) const override;
 
@@ -785,7 +765,7 @@ class SubSqlNode : public ASTNode
 
   private:
     std::string name_;  ///< The name of the sub-SQL query.
-    std::function<std::string(const std::string&, const ParamList&)>
+    std::function<std::string(const std::string &, const ParamList &)>
         subSqlGetter_;  ///< This function takes the name of the sub-SQL query
                         ///< and a list of parameters, and returns the sub-SQL
                         ///< query as a string.
@@ -807,7 +787,7 @@ class SubSqlNode : public ASTNode
 class NotNode : public LogicalOpCode
 {
   public:
-    NotNode(const ASTNodePtr& node) : LogicalOpCode(node, nullptr)
+    NotNode(const ASTNodePtr &node) : LogicalOpCode(node, nullptr)
     {
     }
 
@@ -825,7 +805,7 @@ class NotNode : public LogicalOpCode
      *
      * @see toBool
      */
-    virtual ParamItem getValue(const ParamList& params = {}) const override
+    virtual ParamItem getValue(const ParamList &params = {}) const override
     {
         return toBool(left_->getValue(params)) ? 0 : 1;
     }
@@ -851,7 +831,7 @@ class NotNode : public LogicalOpCode
 class AndNode : public LogicalOpCode
 {
   public:
-    AndNode(const ASTNodePtr& left, const ASTNodePtr& right)
+    AndNode(const ASTNodePtr &left, const ASTNodePtr &right)
         : LogicalOpCode(left, right)
     {
     }
@@ -870,7 +850,7 @@ class AndNode : public LogicalOpCode
      * the operands).
      * @return ParamItem 1 if both operands' values are true, 0 otherwise.
      */
-    virtual ParamItem getValue(const ParamList& params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params = {}) const override;
 
     virtual std::string nodeName() const override
     {
@@ -891,7 +871,7 @@ class AndNode : public LogicalOpCode
 class OrNode : public LogicalOpCode
 {
   public:
-    OrNode(const ASTNodePtr& left, const ASTNodePtr& right)
+    OrNode(const ASTNodePtr &left, const ASTNodePtr &right)
         : LogicalOpCode(left, right)
     {
     }
@@ -910,7 +890,7 @@ class OrNode : public LogicalOpCode
      * the operands).
      * @return ParamItem 1 if at least one operand's value is true, 0 otherwise.
      */
-    virtual ParamItem getValue(const ParamList& params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params = {}) const override;
 
     virtual std::string nodeName() const override
     {
@@ -925,13 +905,13 @@ class OrNode : public LogicalOpCode
  * comparison between two operands. It overrides the getValue method to return
  * the result of the comparison.
  *
- * @date 2025-02-11
+ * @date 2026-08-07
  * @since 0.5.2
  */
 class EQNode : public BinaryOpNode
 {
   public:
-    EQNode(const ASTNodePtr& left, const ASTNodePtr& right)
+    EQNode(const ASTNodePtr &left, const ASTNodePtr &right)
         : BinaryOpNode(left, right)
     {
     }
@@ -949,7 +929,7 @@ class EQNode : public BinaryOpNode
      * the operands).
      * @return ParamItem 1 if the operands are equal, 0 otherwise.
      */
-    virtual ParamItem getValue(const ParamList& params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params = {}) const override;
 
     virtual std::string nodeName() const override
     {
@@ -964,13 +944,13 @@ class EQNode : public BinaryOpNode
  * comparison between two operands. It overrides the getValue method to return
  * the result of the comparison.
  *
- * @date 2025-02-11
+ * @date 2026-08-07
  * @since 0.5.2
  */
 class NEQNode : public BinaryOpNode
 {
   public:
-    NEQNode(const ASTNodePtr& left, const ASTNodePtr& right)
+    NEQNode(const ASTNodePtr &left, const ASTNodePtr &right)
         : BinaryOpNode(left, right)
     {
     }
@@ -988,7 +968,7 @@ class NEQNode : public BinaryOpNode
      * the operands).
      * @return ParamItem 1 if the operands are not equal, 0 otherwise.
      */
-    virtual ParamItem getValue(const ParamList& params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params = {}) const override;
 
     virtual std::string nodeName() const override
     {
@@ -1009,9 +989,9 @@ class NEQNode : public BinaryOpNode
 class IfStmtNode : public ASTNode
 {
   public:
-    IfStmtNode(const ASTNodePtr& condition,
-               const ASTNodePtr& ifStmt,
-               const ASTNodePtr& elseStmt = nullptr)
+    IfStmtNode(const ASTNodePtr &condition,
+               const ASTNodePtr &ifStmt,
+               const ASTNodePtr &elseStmt = nullptr)
         : ASTNode(), condition_(condition), ifStmt_(ifStmt), elseStmt_(elseStmt)
     {
     }
@@ -1032,7 +1012,7 @@ class IfStmtNode : public ASTNode
      * @return ParamItem The value of the if-statement or else-statement based
      * on the condition.
      */
-    virtual ParamItem getValue(const ParamList& params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params = {}) const override;
 
     virtual void printInner(std::vector<int> indentFlags) const override;
 
@@ -1046,7 +1026,7 @@ class IfStmtNode : public ASTNode
      * @param boolExpr A shared pointer to the boolean expression node.
      * @param ifStmt A shared pointer to the if-statement node.
      */
-    void addElIfStmt(const ASTNodePtr& boolExpr, const ASTNodePtr& ifStmt)
+    void addElIfStmt(const ASTNodePtr &boolExpr, const ASTNodePtr &ifStmt)
     {
         elIfStmts_.emplace_back(boolExpr, ifStmt);
     }
@@ -1082,11 +1062,11 @@ class IfStmtNode : public ASTNode
 class ForLoopNode : public ASTNode
 {
   public:
-    ForLoopNode(const std::string& valueName,
-                const std::string& indexName,
-                const ASTNodePtr& collection,
-                const ASTNodePtr& separator,
-                const ASTNodePtr& block)
+    ForLoopNode(const std::string &valueName,
+                const std::string &indexName,
+                const ASTNodePtr &collection,
+                const ASTNodePtr &separator,
+                const ASTNodePtr &block)
         : ASTNode(),
           valueName_(valueName),
           indexName_(indexName),
@@ -1109,7 +1089,7 @@ class ForLoopNode : public ASTNode
      * @param params A list of parameters to be used in evaluating the loop.
      * @return A ParamItem containing the generated SQL string for the loop.
      */
-    virtual ParamItem getValue(const ParamList& params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params = {}) const override;
 
     virtual void printInner(std::vector<int> indentFlags) const override;
 
@@ -1145,7 +1125,7 @@ class Parser
      * Initializes the Parser with the given SQL statement.
      * @param sql The SQL statement to be parsed.
      */
-    Parser(const std::string& sql) : lexer_(sql)
+    Parser(const std::string &sql) : lexer_(sql)
     {
         reset();
     }
@@ -1181,7 +1161,7 @@ class Parser
      * @brief Sets the parameters for the SQL statement.
      * @param params A map of parameter names and their values.
      */
-    void setParams(const ParamList& params)
+    void setParams(const ParamList &params)
     {
         this->params_ = params;
     }
@@ -1192,8 +1172,8 @@ class Parser
      * and a map of parameters, and returns the sub-SQL statement.
      */
     void setSubSqlGetter(
-        const std::function<std::string(const std::string&, const ParamList&)>&
-            subSqlGetter)
+        const std::function<std::string(const std::string &, const ParamList &)>
+            &subSqlGetter)
     {
         this->subSqlGetter_ = subSqlGetter;
     }
@@ -1250,7 +1230,7 @@ class Parser
 
     ASTNodePtr expr();
 
-    void paramSuffix(ASTNodePtr& param);
+    void paramSuffix(ASTNodePtr &param);
 
     ASTNodePtr subSql();
 
@@ -1286,12 +1266,12 @@ class Parser
      * @param paramName The name of the parameter to retrieve.
      * @return The value of the parameter, or an std::nullopt.
      */
-    ParamItem getParamByName(const std::string& paramName) const;
+    ParamItem getParamByName(const std::string &paramName) const;
 
   private:
     ParamList params_;  ///< Map of parameter names and their values.
-    std::function<std::string(const std::string&,
-                              const ParamList&)>
+    std::function<std::string(const std::string &,
+                              const ParamList &)>
         subSqlGetter_;         ///< Function to retrieve sub-SQL statements.
     Lexer lexer_;              ///< Lexer used to tokenize the SQL statement.
     std::deque<Token> ahead_;  ///< The next token to be processed.
@@ -1312,7 +1292,7 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
   public:
     /// This method must be called by drogon to initialize and start the
     /// plugin.. It must be implemented by the user..
-    void initAndStart(const Json::Value& config);
+    void initAndStart(const Json::Value &config);
 
     /// This method must be called by drogon to shutdown the plugin..
     /// It must be implemented by the user..
@@ -1326,8 +1306,8 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
      * @date 2025-02-03
      * @since 0.5.0
      */
-    void printTokens(const std::string& name,
-                     const std::string& subSqlName = "main");
+    void printTokens(const std::string &name,
+                     const std::string &subSqlName = "main");
 
     /**
      * @brief Print the Abstract Syntax Tree (AST) of a SQL statement.
@@ -1335,8 +1315,8 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
      * @date 2025-02-11
      * @since 0.5.2
      */
-    void printAST(const std::string& name,
-                  const std::string& subSqlName = "main");
+    void printAST(const std::string &name,
+                  const std::string &subSqlName = "main");
 
     /**
      * @brief Retrieves a SQL statement by name, with optional parameters.
@@ -1345,7 +1325,7 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
      * empty map).
      * @return The SQL statement with parameters substituted.
      */
-    std::string getSql(const std::string& name, const ParamList& params = {});
+    std::string getSql(const std::string &name, const ParamList &params = {});
 
   private:
     /**
@@ -1354,7 +1334,7 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
      * @param params A map of parameter names and their values.
      * @return The main SQL statement with parameters substituted.
      */
-    std::string getMainSql(const std::string& name, ParamList params);
+    std::string getMainSql(const std::string &name, ParamList params);
 
     /**
      * @brief Retrieves a sub-SQL statement by name.
@@ -1364,8 +1344,8 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
      * @param params A map of parameter names and their values.
      * @return The sub-SQL statement with parameters substituted.
      */
-    std::string getSubSql(const std::string& name,
-                          const std::string& subSqlName,
+    std::string getSubSql(const std::string &name,
+                          const std::string &subSqlName,
                           ParamList params);
 
     /**
@@ -1374,7 +1354,7 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
      * @param params A map of parameter names and their values.
      * @return The simple SQL statement with parameters substituted.
      */
-    std::string getSimpleSql(const std::string& name, const ParamList& params);
+    std::string getSimpleSql(const std::string &name, const ParamList &params);
 
     /**
      * @brief Prepares the parser before printing tokens, printing AST, or
@@ -1383,7 +1363,7 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
      * @date 2025-02-11
      * @since 0.5.2
      */
-    void prepareParser(const std::string& name, const std::string& subSqlName);
+    void prepareParser(const std::string &name, const std::string &subSqlName);
 
   private:
     Json::Value sqls_;  ///< The JSON object containing SQL statements.
@@ -1392,3 +1372,25 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
                    ///< statement.
 };
 };  // namespace tl::sql
+
+/**
+ * @mainpage SqlGenerator Documentation
+ *
+ * @brief A SQL statement generator with support for parameter substitution
+ * and sub-SQL inclusion.
+ *
+ * The SqlGenerator class provides a framework for generating SQL statements
+ * dynamically. It supports the use of parameters and the inclusion of sub-SQL
+ * statements, which can be defined in a JSON configuration file. This allows
+ * for more flexible and modular SQL statement generation.
+ *
+ * The code is structured around three main classes: `Token`, `Lexer`, and
+ * `Parser`.
+ * - `Token` represents a single token in the SQL statement.
+ * - `Lexer` is responsible for breaking down the SQL statement into tokens.
+ * - `Parser` processes the tokens to generate the final SQL statement,
+ * substituting parameters and including sub-SQL statements as necessary.
+ *
+ * @note This document provides detailed descriptions of each class and method
+ * in the SqlGenerator library.
+ */

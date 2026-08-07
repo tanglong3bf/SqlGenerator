@@ -224,7 +224,14 @@ bool tl::sql::toBool(const ParamItem &value)
     {
         return get<string>(*value) != "";
     }
-    // Json::Value
+    else  // Json::Value
+    {
+        auto json = get<Json::Value>(*value);
+        if (json.isNull())
+        {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -351,10 +358,6 @@ ParamItem SubSqlNode::getValue(const ParamList &params) const
         {
             subParams.emplace(param.first, *paramValue);
         }
-        else
-        {
-            LOG_ERROR << "Parameter " << param.first << " not found";
-        }
     }
     return subSqlGetter_(name_, subParams);
 }
@@ -381,64 +384,99 @@ ParamItem OrNode::getValue(const ParamList &params) const
     return toBool(rightValue);
 }
 
+inline bool isNullSemantic(const ParamItem &opt)
+{
+    if (!opt)
+    {
+        return true;
+    }
+    if (std::holds_alternative<Json::Value>(*opt))
+    {
+        const auto &jv = std::get<Json::Value>(*opt);
+        return jv.isNull();
+    }
+    return false;
+}
+
+inline bool variantEqual(const ParamItem::value_type &a,
+                         const ParamItem::value_type &b)
+{
+    if (std::holds_alternative<Json::Value>(a) &&
+        std::holds_alternative<Json::Value>(b))
+    {
+        const auto &ja = std::get<Json::Value>(a);
+        const auto &jb = std::get<Json::Value>(b);
+        if (ja.isNull() && jb.isNull())
+        {
+            return true;
+        }
+        return ja == jb;
+    }
+    else if ((std::holds_alternative<Json::Value>(a) &&
+              std::get<Json::Value>(a).isNull()) ||
+             (std::holds_alternative<Json::Value>(b) &&
+              std::get<Json::Value>(b).isNull()))
+    {
+        return false;
+    }
+    else if (std::holds_alternative<int32_t>(a) &&
+             std::holds_alternative<int32_t>(b))
+    {
+        return std::get<int32_t>(a) == std::get<int32_t>(b);
+    }
+    else if (std::holds_alternative<std::string>(a) &&
+             std::holds_alternative<std::string>(b))
+    {
+        return std::get<std::string>(a) == std::get<std::string>(b);
+    }
+    else if (std::holds_alternative<Json::Value>(a) &&
+             std::holds_alternative<Json::Value>(b))
+    {
+        return std::get<Json::Value>(a) == std::get<Json::Value>(b);
+    }
+
+    return false;
+}
+
 ParamItem EQNode::getValue(const ParamList &params) const
 {
     auto leftValue = left_->getValue(params);
     auto rightValue = right_->getValue(params);
-    if (!leftValue && !rightValue)
+
+    bool leftNull = isNullSemantic(leftValue);
+    bool rightNull = isNullSemantic(rightValue);
+
+    if (leftNull && rightNull)
     {
         return 1;  // true
     }
-    if (!leftValue || !rightValue)
+    if (leftNull || rightNull)
     {
         return 0;  // false
     }
-    if (holds_alternative<int32_t>(*leftValue) &&
-        holds_alternative<int32_t>(*rightValue))
-    {
-        return get<int32_t>(*leftValue) == get<int32_t>(*rightValue);
-    }
-    else if (holds_alternative<string>(*leftValue) &&
-             holds_alternative<string>(*rightValue))
-    {
-        return get<string>(*leftValue) == get<string>(*rightValue);
-    }
-    else if (holds_alternative<Json::Value>(*leftValue) &&
-             holds_alternative<Json::Value>(*rightValue))
-    {
-        return get<Json::Value>(*leftValue) == get<Json::Value>(*rightValue);
-    }
-    return 0;  // false
+
+    return variantEqual(*leftValue, *rightValue) ? 1 : 0;
 }
 
 ParamItem NEQNode::getValue(const ParamList &params) const
 {
     auto leftValue = left_->getValue(params);
     auto rightValue = right_->getValue(params);
-    if (!leftValue && !rightValue)
+
+    bool leftNull = isNullSemantic(leftValue);
+    bool rightNull = isNullSemantic(rightValue);
+
+    if (leftNull && rightNull)
     {
         return 0;  // false
     }
-    if (!leftValue || !rightValue)
+
+    if (leftNull || rightNull)
     {
         return 1;  // true
     }
-    if (holds_alternative<int32_t>(*leftValue) &&
-        holds_alternative<int32_t>(*rightValue))
-    {
-        return get<int32_t>(*leftValue) != get<int32_t>(*rightValue);
-    }
-    else if (holds_alternative<string>(*leftValue) &&
-             holds_alternative<string>(*rightValue))
-    {
-        return get<string>(*leftValue) != get<string>(*rightValue);
-    }
-    else if (holds_alternative<Json::Value>(*leftValue) &&
-             holds_alternative<Json::Value>(*rightValue))
-    {
-        return get<Json::Value>(*leftValue) != get<Json::Value>(*rightValue);
-    }
-    return 1;  // true
+
+    return variantEqual(*leftValue, *rightValue) ? 0 : 1;
 }
 
 ParamItem IfStmtNode::getValue(const ParamList &params) const

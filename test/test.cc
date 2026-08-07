@@ -31,18 +31,18 @@ int main()
     SqlGenerator sqlGenerator;
     sqlGenerator.initAndStart(config);
 
-    auto printTokens = [&sqlGenerator](const std::string& name,
-                                       const string& subSqlName = "main") {
+    auto printTokens = [&sqlGenerator](const std::string &name,
+                                       const string &subSqlName = "main") {
         sqlGenerator.printTokens(name, subSqlName);
     };
 
-    auto printAST = [&sqlGenerator](const std::string& name,
-                                    const string& subSqlName = "main") {
+    auto printAST = [&sqlGenerator](const std::string &name,
+                                    const string &subSqlName = "main") {
         sqlGenerator.printAST(name, subSqlName);
     };
 
-    auto getSqlAndPrint = [&sqlGenerator](const std::string& name,
-                                          const ParamList& param = {}) {
+    auto getSqlAndPrint = [&sqlGenerator](const std::string &name,
+                                          const ParamList &param = {}) {
         auto sql = sqlGenerator.getSql(name, param);
         std::cout << "SQL of " << name << ": " << std::endl;
         std::cout << "\033[92m" << sql << "\033[0m" << std::endl;
@@ -153,6 +153,12 @@ int main()
     printTokens("get_menu_with_submenu", "child_nodes");
     printAST("get_menu_with_submenu", "child_nodes");
     getSqlAndPrint("get_menu_with_submenu", {{"menu_id", 1}});
+
+    printTokens("aaa");
+    printAST("aaa");
+    getSqlAndPrint("aaa");
+    getSqlAndPrint("aaa", {{"aa", Json::nullValue}});
+    getSqlAndPrint("aaa", {{"aa", 123456}});
 
     return 0;
 }
