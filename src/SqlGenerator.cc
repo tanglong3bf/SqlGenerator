@@ -4,8 +4,8 @@
  * framework for generating SQL statements dynamically.
  *
  * @author tanglong3bf
- * @date 2025-02-15
- * @version 0.6.4
+ * @date 2026-08-08
+ * @version 0.6.5
  *
  * This implementation file contains the definitions for the SqlGenerator
  * library, including the Token, Lexer, Parser, and SqlGenerator classes. The
@@ -249,8 +249,23 @@ string ASTNode::generateSql(const ParamList &params) const
         {
             result = std::to_string(get<int32_t>(*value));
         }
-        // JSon::Value (objectValue or arrayValue) is not supported to be
-        // converted to string
+        else  // Json::Value
+        {
+            auto json = get<Json::Value>(*value);
+            if (json.isBool())
+            {
+                result = json.asBool() ? "true" : "false";
+            }
+            else if (json.isNull())
+            {
+                result = "NULL";
+            }
+            else
+            {
+                LOG_WARN << "Json::Value(type: " << json.type()
+                         << ") is not supported to be converted to string";
+            }
+        }
     }
     if (nextSibling_)
     {

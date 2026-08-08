@@ -284,7 +284,7 @@ bool toBool(const ParamItem &value);
  * generating SQL. The class also defines an interface for getting the value of
  * the node and printing it.
  *
- * @date 2025-02-11
+ * @date 2026-08-08
  * @since 0.5.2
  */
 class ASTNode
