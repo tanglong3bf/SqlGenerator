@@ -227,7 +227,7 @@ bool tl::sql::toBool(const ParamItem &value)
     else  // Json::Value
     {
         auto json = get<Json::Value>(*value);
-        if (json.isNull())
+        if (json.isNull() || json.isBool() && !json.asBool())
         {
             return false;
         }
