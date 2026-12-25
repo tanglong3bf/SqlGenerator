@@ -91,19 +91,7 @@ string SqlGenerator::getSubSql(const string &name,
             {
                 if (params.find(paramName) == params.end())
                 {
-                    const auto &defaultValue = paramsJson[paramName];
-                    switch (defaultValue.type())
-                    {
-                        case Json::stringValue:
-                            params.emplace(paramName, defaultValue.asString());
-                            break;
-                        case Json::intValue:
-                            params.emplace(paramName, defaultValue.asInt());
-                            break;
-                        default:
-                            params.emplace(paramName, defaultValue);
-                            break;
-                    }
+                    params.emplace(paramName, paramsJson[paramName]);
                 }
             }
         }
