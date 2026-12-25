@@ -3,7 +3,7 @@
  * @brief Implementation of the Parser class.
  *
  * @author tanglong3bf
- * @date 2026-12-24
+ * @date 2026-12-25
  * @version 0.6.6
  */
 #include "Parser.h"
@@ -123,6 +123,8 @@ string Parser::render(const ParamList &params) const
 }
 
 // sql ::= [NormalText] {(sub_sql|print_expr|if_stmt|for_loop) [NormalText]}
+// An empty statement block yields an empty text node instead of nullptr, so
+// that it renders to an empty string without null checks at every consumer.
 ASTNodePtr Parser::sql()
 {
     ASTNodePtr head;
@@ -162,7 +164,7 @@ ASTNodePtr Parser::sql()
             }
             else
             {
-                return head;
+                return head ? head : make_shared<NormalTextNode>("");
             }
         }
         else if (ahead_[0].type() == Dollar)
@@ -171,7 +173,7 @@ ASTNodePtr Parser::sql()
         }
         else
         {
-            return head;
+            return head ? head : make_shared<NormalTextNode>("");
         }
         if (ahead_[0].type() == NormalText)
         {
