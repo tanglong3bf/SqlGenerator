@@ -142,24 +142,20 @@ ParamItem SubSqlNode::getValue(const ParamList &params) const
 
 ParamItem AndNode::getValue(const ParamList &params) const
 {
-    auto leftValue = left_->getValue(params);
-    auto rightValue = right_->getValue(params);
-    if (!toBool(leftValue))
+    if (!toBool(left_->getValue(params)))
     {
         return ParamValue(false);
     }
-    return ParamValue(toBool(rightValue));
+    return ParamValue(toBool(right_->getValue(params)));
 }
 
 ParamItem OrNode::getValue(const ParamList &params) const
 {
-    auto leftValue = left_->getValue(params);
-    auto rightValue = right_->getValue(params);
-    if (toBool(leftValue))
+    if (toBool(left_->getValue(params)))
     {
         return ParamValue(true);
     }
-    return ParamValue(toBool(rightValue));
+    return ParamValue(toBool(right_->getValue(params)));
 }
 
 inline bool isNullSemantic(const ParamItem &opt)
