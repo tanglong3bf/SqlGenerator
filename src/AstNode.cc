@@ -324,8 +324,16 @@ ParamItem ForLoopNode::getValue(const ParamList &params) const
 {
     auto newParams = params;
     auto collection = collection_->getValue(params);
-    auto collectionJson =
-        collection ? get<Json::Value>(*collection) : Json::Value{};
+    Json::Value collectionJson;
+    if (collection)
+    {
+        if (!holds_alternative<Json::Value>(*collection))
+        {
+            throw runtime_error(
+                "For-loop collection must be a JSON array or object.");
+        }
+        collectionJson = get<Json::Value>(*collection);
+    }
     auto separator = separator_ ? separator_->getValue(params) : nullopt;
     auto separatorStr = separator ? std::get<std::string>(*separator) : "";
 
