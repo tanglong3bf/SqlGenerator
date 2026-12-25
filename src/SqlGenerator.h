@@ -9,7 +9,7 @@
  *
  * @author tanglong3bf
  * @date 2026-12-25
- * @version 0.6.6
+ * @version 0.7.0
  *
  * This header file contains the declarations for the SqlGenerator library,
  * including the Token, Lexer, Parser, and SqlGenerator classes. The
