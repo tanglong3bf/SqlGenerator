@@ -4,7 +4,7 @@
  *
  * @author tanglong3bf
  * @date 2026-12-25
- * @version 0.6.6
+ * @version 0.7.0
  *
  * This implementation file contains the definitions of the SqlGenerator plugin
  * class. The SqlGenerator class allows for flexible and modular SQL statement
