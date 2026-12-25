@@ -3,7 +3,7 @@
  * @brief Implementation file for the SqlGenerator plugin class.
  *
  * @author tanglong3bf
- * @date 2026-12-24
+ * @date 2026-12-25
  * @version 0.6.6
  *
  * This implementation file contains the definitions of the SqlGenerator plugin
@@ -107,6 +107,14 @@ void SqlGenerator::buildParsers()
         if (item.isString())
         {
             nameParsers.emplace("main", Parser(item.asString()));
+            nameParsers.at("main").setSubSqlGetter(
+                [name](const string &subSqlName,
+                       const ParamList &) -> string {
+                    throw runtime_error("SQL '" + name +
+                                        "' is a plain string template and "
+                                        "has no sub-SQL '" +
+                                        subSqlName + "'.");
+                });
         }
         else if (item.isObject())
         {
