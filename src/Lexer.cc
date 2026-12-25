@@ -170,11 +170,12 @@ Token Lexer::next()
         return {String, str};
     }
     // Sub-SQL name or parameter name or keyword
-    else if (isalpha(c) || c == '_' || c & 0x80)
+    else if (isalpha(static_cast<unsigned char>(c)) || c == '_' || c & 0x80)
     {
         string identifier;
         while (!done() &&
-               (isalnum(sql_[pos_]) || sql_[pos_] == '_' || sql_[pos_] & 0x80))
+               (isalnum(static_cast<unsigned char>(sql_[pos_])) ||
+                sql_[pos_] == '_' || sql_[pos_] & 0x80))
         {
             identifier += sql_[pos_++];
         }
@@ -193,10 +194,10 @@ Token Lexer::next()
         return {Identifier, identifier};
     }
     // Parameter value, integer format
-    else if (isdigit(c))
+    else if (isdigit(static_cast<unsigned char>(c)))
     {
         string num;
-        while (!done() && (isdigit(sql_[pos_])))
+        while (!done() && (isdigit(static_cast<unsigned char>(sql_[pos_]))))
         {
             num += sql_[pos_++];
         }
