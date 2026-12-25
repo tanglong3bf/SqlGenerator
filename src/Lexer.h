@@ -4,7 +4,7 @@
  * template into tokens.
  *
  * @author tanglong3bf
- * @date 2026-12-24
+ * @date 2026-12-25
  * @version 0.6.6
  */
 #pragma once
@@ -38,11 +38,13 @@ class Lexer
 
     /**
      * @brief Resets the Lexer to the beginning of the SQL statement.
+     * @date 2026-12-25
      */
     void reset()
     {
         pos_ = 0;
         parenDepth_ = 0;
+        cancelOnceLParen_ = false;
     }
 
     /**
@@ -62,9 +64,13 @@ class Lexer
      * When ( is encountered, if cancelOnceLParen_ is true, cancelOnceLParen_ is
      * set to false; otherwise, the parenthesis depth is incremented by one.
      * The handling of $ { } symbols remains the same as before.
+     * Every decrement of the depth is guarded: a negative depth throws a
+     * runtime_error with the position instead of corrupting the lexer state.
+     * Reaching the end of the statement inside an expression (depth > 0) also
+     * throws, since the expression can never be closed.
      *
      * @return The next token.
-     * @date 2026-12-24
+     * @date 2026-12-25
      */
     Token next();
 
@@ -72,16 +78,19 @@ class Lexer
      * @brief Checks if the Lexer has reached the end of the SQL statement.
      * @return True if the end of the SQL statement has been reached, false
      * otherwise.
+     * @date 2026-12-25
      */
     bool done()
     {
-        return pos_ == sql_.size();
+        return pos_ >= sql_.size();
     }
 
   private:
-    std::string sql_;       ///< The SQL statement being tokenized.
-    size_t pos_{0};         ///< The current position in the SQL statement.
-    size_t parenDepth_{0};  ///< The current depth of nested parentheses.
+    std::string sql_;  ///< The SQL statement being tokenized.
+    size_t pos_{0};    ///< The current position in the SQL statement.
+    ///< The current depth of nested parentheses. Kept signed and never
+    ///< negative; see next().
+    int parenDepth_{0};
     bool cancelOnceLParen_{false};  ///< Whether to cancel the next LParen.
 };
 

@@ -3,7 +3,7 @@
  * @brief Implementation of the Lexer class.
  *
  * @author tanglong3bf
- * @date 2026-12-24
+ * @date 2026-12-25
  * @version 0.6.6
  */
 #include "Lexer.h"
@@ -17,6 +17,10 @@ Token Lexer::next()
 {
     if (done())
     {
+        if (parenDepth_ > 0)
+        {
+            throw runtime_error("Unexpected end of template: unclosed expression at position " + std::to_string(pos_));
+        }
         return {Done};
     }
     static const unordered_map<char, TokenType> tokenMap = {
@@ -68,9 +72,13 @@ Token Lexer::next()
         return {NormalText, value};
     }
     // Skip whitespace characters
-    while (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+    while (!done() && (c == ' ' || c == '\t' || c == '\r' || c == '\n'))
     {
         c = sql_[++pos_];
+    }
+    if (done())
+    {
+        throw runtime_error("Unexpected end of template: unclosed expression at position " + std::to_string(pos_));
     }
 
     // Single character token
@@ -91,7 +99,10 @@ Token Lexer::next()
             goto label;
         case ')':
         case '}':
-            --parenDepth_;
+            if (--parenDepth_ < 0)
+            {
+                throw runtime_error("Unmatched '" + string(1, c) + "' in expression at position " + std::to_string(pos_));
+            }
             [[fallthrough]];
         case ',':
         case '{':
@@ -172,7 +183,10 @@ Token Lexer::next()
             if (identifier == "else" || identifier == "endif" ||
                 identifier == "endfor")
             {
-                --parenDepth_;
+                if (--parenDepth_ < 0)
+                {
+                    throw runtime_error("Unmatched '@" + identifier + "' in expression at position " + std::to_string(pos_));
+                }
             }
             return {keywordMap.at(identifier)};
         }
