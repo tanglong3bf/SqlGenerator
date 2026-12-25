@@ -8,7 +8,7 @@
  * class. Users only need to include this single file.
  *
  * @author tanglong3bf
- * @date 2026-12-24
+ * @date 2026-12-25
  * @version 0.6.6
  *
  * This header file contains the declarations for the SqlGenerator library,
@@ -120,6 +120,18 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
      * @since 0.6.6
      */
     void buildParsers();
+
+    /**
+     * @brief Checks that a parser exists for the given SQL statement and
+     * sub-SQL statement, throwing a descriptive error otherwise.
+     * @param name The name of the SQL statement.
+     * @param subSqlName The name of the sub-SQL statement.
+     *
+     * @date 2026-12-25
+     * @since 0.6.6
+     */
+    void requireParser(const std::string &name,
+                       const std::string &subSqlName) const;
 
   private:
     Json::Value sqls_;  ///< The JSON object containing SQL statements.

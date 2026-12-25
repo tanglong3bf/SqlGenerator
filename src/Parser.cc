@@ -9,7 +9,6 @@
 #include "Parser.h"
 #include <drogon/utils/Utilities.h>
 #include <array>
-#include <cassert>
 #include <iostream>
 #include <stdexcept>
 
@@ -476,7 +475,13 @@ ASTNodePtr Parser::forLoop()
 
 string Parser::match(TokenType type)
 {
-    assert(ahead_[0].type() == type);
+    if (ahead_[0].type() != type)
+    {
+        throw runtime_error("Syntax error near position " +
+                            std::to_string(lexer_.position()) + ": expected " +
+                            to_string(type) + ", got " +
+                            to_string(ahead_[0].type()) + ".");
+    }
     auto value = ahead_[0].value();
     nextToken();
     return value;

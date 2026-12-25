@@ -85,6 +85,19 @@ class Lexer
         return pos_ >= sql_.size();
     }
 
+    /**
+     * @brief Returns the current scanning position in the SQL statement.
+     * Due to the lookahead buffering of the parser, this may be past the
+     * token of interest; it locates the error approximately.
+     * @return The current position.
+     * @date 2026-12-25
+     * @since 0.6.6
+     */
+    size_t position() const
+    {
+        return pos_;
+    }
+
   private:
     std::string sql_;  ///< The SQL statement being tokenized.
     size_t pos_{0};    ///< The current position in the SQL statement.
