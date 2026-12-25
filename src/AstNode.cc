@@ -4,7 +4,7 @@
  * SQL generation and AST printing.
  *
  * @author tanglong3bf
- * @date 2026-12-24
+ * @date 2026-12-25
  * @version 0.6.6
  */
 #include "AstNode.h"
@@ -134,7 +134,7 @@ ParamItem ArrayNode::getValue(const ParamList &params) const
         auto json = get<Json::Value>(*value);
         Json::Value result;
         auto rightValue = right_->getValue(params);
-        if (holds_alternative<int32_t>(*rightValue))
+        if (rightValue && holds_alternative<int32_t>(*rightValue))
         {
             auto index = get<int32_t>(*rightValue);
             if (json.isArray() && index >= 0 &&
@@ -143,7 +143,7 @@ ParamItem ArrayNode::getValue(const ParamList &params) const
                 result = json[index];
             }
         }
-        else if (holds_alternative<string>(*rightValue))
+        else if (rightValue && holds_alternative<string>(*rightValue))
         {
             auto memberName = get<string>(*rightValue);
             if (json.isObject() && json.isMember(memberName))
