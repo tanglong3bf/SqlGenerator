@@ -186,17 +186,14 @@ Token Lexer::next()
         {
             num += sql_[pos_++];
         }
-        if (num.size() == 1)
-        {
-            return {Integer, num};
-        }
-        else if (num.size() > 1 && num[0] == '0')
+        if (num.size() > 1 && num[0] == '0')
         {
             size_t i = 1;
             for (; i < num.size() && num[i] == '0'; ++i)
                 ;
             return {Integer, i == num.size() ? "0" : num.substr(i)};
         }
+        return {Integer, num};
     }
 
     throw runtime_error("Invalid expression(" + std::to_string(pos_) +

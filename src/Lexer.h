@@ -64,7 +64,7 @@ class Lexer
      * The handling of $ { } symbols remains the same as before.
      *
      * @return The next token.
-     * @date 2025-02-13
+     * @date 2026-12-24
      */
     Token next();
 
