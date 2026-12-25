@@ -436,7 +436,7 @@ ASTNodePtr Parser::compExpr()
 // for_loop ::= "@" "for" "("
 //              (Identifier|"(" Identifier "," Identifier ")") "in" expr
 //              ["," "separator" "=" String]
-//              ")" sql "@" "endif"
+//              ")" sql "@" "endfor"
 ASTNodePtr Parser::forLoop()
 {
     match(At);

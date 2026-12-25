@@ -4,7 +4,7 @@
  * the AST for SQL statement generation.
  *
  * @author tanglong3bf
- * @date 2026-12-24
+ * @date 2026-12-25
  * @version 0.6.6
  */
 #pragma once
@@ -105,10 +105,10 @@ class Parser
      * term ::= factor {("and"|"&&") factor}
      * factor ::= ["!"|"not"] ("(" bool_expr ")" | comp_expr)
      * comp_expr ::= expr [("=="|"!=") expr]
-	 * for_loop ::= "@" "for" "("
-	 *              (Identifier|"(" Identifier "," Identifier ")") "in" expr
-	 *              ["," "separator" "=" String]
-	 *              ")" sql "@" "endif"
+     * for_loop ::= "@" "for" "("
+     *              (Identifier|"(" Identifier "," Identifier ")") "in" expr
+     *              ["," "separator" "=" String]
+     *              ")" sql "@" "endfor"
      *
      * // Regular expressions to express basic tokens.
      * NormalText ::= [^@$]*
@@ -117,7 +117,7 @@ class Parser
      * String ::= "[^"]*"|'[^']*'
      * @endcode
      *
-     * @date 2026-12-24
+     * @date 2026-12-25
      * @since 0.0.1
      */
     // clang-format on
