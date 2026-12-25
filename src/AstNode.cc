@@ -4,7 +4,7 @@
  * SQL generation and AST printing.
  *
  * @author tanglong3bf
- * @date 2026-12-24
+ * @date 2026-12-25
  * @version 0.6.6
  */
 #include "AstNode.h"
@@ -16,27 +16,26 @@ using namespace ::tl::sql;
 
 bool tl::sql::toBool(const ParamItem &value)
 {
-    if (!value)
+    if (!value || value->isNull())
     {
         return false;
     }
-    if (holds_alternative<int32_t>(*value))
+    const auto &json = *value;
+    if (json.isBool())
     {
-        return get<int32_t>(*value) != 0;
+        return json.asBool();
     }
-    else if (holds_alternative<string>(*value))
+    if (json.isNumeric())
     {
-        return get<string>(*value) != "";
+        return json != 0;
     }
-    else  // Json::Value
+    // string / array / object: empty means false. Note that Json::Value's
+    // empty() always returns false for strings, so asString() is used.
+    if (json.isString())
     {
-        auto json = get<Json::Value>(*value);
-        if (json.isNull() || json.isBool() && !json.asBool())
-        {
-            return false;
-        }
+        return !json.asString().empty();
     }
-    return true;
+    return !json.empty();
 }
 
 string ASTNode::generateSql(const ParamList &params) const
@@ -45,30 +44,27 @@ string ASTNode::generateSql(const ParamList &params) const
     string result;
     if (value)
     {
-        if (holds_alternative<string>(*value))
+        const auto &json = *value;
+        if (json.isString())
         {
-            result = get<string>(*value);
+            result = json.asString();
         }
-        else if (holds_alternative<int32_t>(*value))
+        else if (json.isBool())
         {
-            result = std::to_string(get<int32_t>(*value));
+            result = json.asBool() ? "true" : "false";
         }
-        else  // Json::Value
+        else if (json.isNull())
         {
-            auto json = get<Json::Value>(*value);
-            if (json.isBool())
-            {
-                result = json.asBool() ? "true" : "false";
-            }
-            else if (json.isNull())
-            {
-                result = "NULL";
-            }
-            else
-            {
-                LOG_WARN << "Json::Value(type: " << json.type()
-                         << ") is not supported to be converted to string";
-            }
+            result = "NULL";
+        }
+        else if (json.isNumeric())
+        {
+            result = json.asString();
+        }
+        else  // object or array
+        {
+            LOG_WARN << "Json::Value(type: " << json.type()
+                     << ") is not supported to be converted to string";
         }
     }
     if (nextSibling_)
@@ -84,43 +80,18 @@ ParamItem VariableNode::getValue(const ParamList &params) const
     {
         return nullopt;
     }
-    auto value = params.at(name_);
-    if (holds_alternative<int32_t>(value))
-    {
-        return get<int32_t>(value);
-    }
-    else if (holds_alternative<string>(value))
-    {
-        return get<string>(value);
-    }
-    else  // Json::Value
-    {
-        return get<Json::Value>(value);
-    }
+    return params.at(name_);
 }
 
 ParamItem MemberNode::getValue(const ParamList &params) const
 {
     auto value = left_->getValue(params);
-    if (value && holds_alternative<Json::Value>(*value))
+    if (value && value->isObject())
     {
-        auto json = get<Json::Value>(*value);
-        auto memberName = get<string>(*right_->getValue());
-        if (json.isObject() && json.isMember(memberName))
+        auto memberName = right_->getValue()->asString();
+        if (value->isMember(memberName))
         {
-            auto result = json[memberName];
-            if (result.isInt())
-            {
-                return result.asInt();
-            }
-            else if (result.isString())
-            {
-                return result.asString();
-            }
-            else  // object or array
-            {
-                return result;
-            }
+            return (*value)[memberName];
         }
     }
     return nullopt;
@@ -129,42 +100,30 @@ ParamItem MemberNode::getValue(const ParamList &params) const
 ParamItem ArrayNode::getValue(const ParamList &params) const
 {
     auto value = left_->getValue(params);
-    if (value && holds_alternative<Json::Value>(*value))
+    if (!value || !(value->isArray() || value->isObject()))
     {
-        auto json = get<Json::Value>(*value);
-        Json::Value result;
-        auto rightValue = right_->getValue(params);
-        if (holds_alternative<int32_t>(*rightValue))
+        return nullopt;
+    }
+    const auto &json = *value;
+    auto rightValue = right_->getValue(params);
+    if (json.isArray() && rightValue && rightValue->isIntegral())
+    {
+        auto index = rightValue->asInt64();
+        if (index >= 0 && index < static_cast<Json::ArrayIndex>(json.size()))
         {
-            auto index = get<int32_t>(*rightValue);
-            if (json.isArray() && index >= 0 &&
-                index < static_cast<int>(json.size()))
-            {
-                result = json[index];
-            }
-        }
-        else if (holds_alternative<string>(*rightValue))
-        {
-            auto memberName = get<string>(*rightValue);
-            if (json.isObject() && json.isMember(memberName))
-            {
-                result = json[memberName];
-            }
-        }
-        if (result.isInt())
-        {
-            return result.asInt();
-        }
-        else if (result.isString())
-        {
-            return result.asString();
-        }
-        else  // object or array
-        {
-            return result;
+            return json[static_cast<Json::ArrayIndex>(index)];
         }
     }
-    return nullopt;
+    else if (json.isObject() && rightValue && rightValue->isString())
+    {
+        const auto &memberName = rightValue->asString();
+        if (json.isMember(memberName))
+        {
+            return json[memberName];
+        }
+    }
+    // An unresolved index behaves like a missing member: null result.
+    return ParamValue();
 }
 
 ParamItem SubSqlNode::getValue(const ParamList &params) const
@@ -178,7 +137,7 @@ ParamItem SubSqlNode::getValue(const ParamList &params) const
             subParams.emplace(param.first, *paramValue);
         }
     }
-    return subSqlGetter_(name_, subParams);
+    return ParamValue(subSqlGetter_(name_, subParams));
 }
 
 ParamItem AndNode::getValue(const ParamList &params) const
@@ -187,9 +146,9 @@ ParamItem AndNode::getValue(const ParamList &params) const
     auto rightValue = right_->getValue(params);
     if (!toBool(leftValue))
     {
-        return 0;  // false
+        return ParamValue(false);
     }
-    return toBool(rightValue);
+    return ParamValue(toBool(rightValue));
 }
 
 ParamItem OrNode::getValue(const ParamList &params) const
@@ -198,63 +157,14 @@ ParamItem OrNode::getValue(const ParamList &params) const
     auto rightValue = right_->getValue(params);
     if (toBool(leftValue))
     {
-        return 1;  // true
+        return ParamValue(true);
     }
-    return toBool(rightValue);
+    return ParamValue(toBool(rightValue));
 }
 
 inline bool isNullSemantic(const ParamItem &opt)
 {
-    if (!opt)
-    {
-        return true;
-    }
-    if (std::holds_alternative<Json::Value>(*opt))
-    {
-        const auto &jv = std::get<Json::Value>(*opt);
-        return jv.isNull();
-    }
-    return false;
-}
-
-inline bool variantEqual(const ParamItem::value_type &a,
-                         const ParamItem::value_type &b)
-{
-    if (std::holds_alternative<Json::Value>(a) &&
-        std::holds_alternative<Json::Value>(b))
-    {
-        const auto &ja = std::get<Json::Value>(a);
-        const auto &jb = std::get<Json::Value>(b);
-        if (ja.isNull() && jb.isNull())
-        {
-            return true;
-        }
-        return ja == jb;
-    }
-    else if ((std::holds_alternative<Json::Value>(a) &&
-              std::get<Json::Value>(a).isNull()) ||
-             (std::holds_alternative<Json::Value>(b) &&
-              std::get<Json::Value>(b).isNull()))
-    {
-        return false;
-    }
-    else if (std::holds_alternative<int32_t>(a) &&
-             std::holds_alternative<int32_t>(b))
-    {
-        return std::get<int32_t>(a) == std::get<int32_t>(b);
-    }
-    else if (std::holds_alternative<std::string>(a) &&
-             std::holds_alternative<std::string>(b))
-    {
-        return std::get<std::string>(a) == std::get<std::string>(b);
-    }
-    else if (std::holds_alternative<Json::Value>(a) &&
-             std::holds_alternative<Json::Value>(b))
-    {
-        return std::get<Json::Value>(a) == std::get<Json::Value>(b);
-    }
-
-    return false;
+    return !opt || opt->isNull();
 }
 
 ParamItem EQNode::getValue(const ParamList &params) const
@@ -265,16 +175,12 @@ ParamItem EQNode::getValue(const ParamList &params) const
     bool leftNull = isNullSemantic(leftValue);
     bool rightNull = isNullSemantic(rightValue);
 
-    if (leftNull && rightNull)
-    {
-        return 1;  // true
-    }
     if (leftNull || rightNull)
     {
-        return 0;  // false
+        return ParamValue(leftNull && rightNull);
     }
 
-    return variantEqual(*leftValue, *rightValue) ? 1 : 0;
+    return ParamValue(*leftValue == *rightValue);
 }
 
 ParamItem NEQNode::getValue(const ParamList &params) const
@@ -285,17 +191,12 @@ ParamItem NEQNode::getValue(const ParamList &params) const
     bool leftNull = isNullSemantic(leftValue);
     bool rightNull = isNullSemantic(rightValue);
 
-    if (leftNull && rightNull)
-    {
-        return 0;  // false
-    }
-
     if (leftNull || rightNull)
     {
-        return 1;  // true
+        return ParamValue(!(leftNull && rightNull));
     }
 
-    return variantEqual(*leftValue, *rightValue) ? 0 : 1;
+    return ParamValue(*leftValue != *rightValue);
 }
 
 ParamItem IfStmtNode::getValue(const ParamList &params) const
@@ -324,34 +225,27 @@ ParamItem ForLoopNode::getValue(const ParamList &params) const
 {
     auto newParams = params;
     auto collection = collection_->getValue(params);
-    auto collectionJson =
-        collection ? get<Json::Value>(*collection) : Json::Value{};
+    Json::Value collectionJson;
+    if (collection)
+    {
+        if (!collection->isNull() && !collection->isArray() &&
+            !collection->isObject())
+        {
+            throw runtime_error(
+                "For-loop collection must be a JSON array or object.");
+        }
+        collectionJson = *collection;
+    }
     auto separator = separator_ ? separator_->getValue(params) : nullopt;
-    auto separatorStr = separator ? std::get<std::string>(*separator) : "";
+    auto separatorStr = separator ? separator->asString() : "";
 
     auto setParamAndIndex = [this](ParamList &newParams,
                                    const Json::Value &collectionJson,
                                    const auto &index) {
-        const auto &valueJson = collectionJson[index];
-        if (valueJson.isInt())
-        {
-            newParams.erase(valueName_);
-            newParams.emplace(valueName_, valueJson.asInt());
-        }
-        else if (valueJson.isString())
-        {
-            newParams.erase(valueName_);
-            newParams.emplace(valueName_, valueJson.asString());
-        }
-        else
-        {
-            newParams.erase(valueName_);
-            newParams.emplace(valueName_, valueJson);
-        }
+        newParams[valueName_] = collectionJson[index];
         if (!indexName_.empty())
         {
-            newParams.erase(indexName_);
-            newParams.emplace(indexName_, index);
+            newParams[indexName_] = index;
         }
     };
     std::string result;

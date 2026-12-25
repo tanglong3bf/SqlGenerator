@@ -4,7 +4,7 @@
  * the boolean conversion helper.
  *
  * @author tanglong3bf
- * @date 2026-12-24
+ * @date 2026-12-25
  * @version 0.6.6
  */
 #pragma once
@@ -14,28 +14,40 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
-#include <variant>
 
 namespace tl::sql
 {
 
-using ParamList =
-    std::unordered_map<std::string,
-                       std::variant<int32_t, std::string, Json::Value>>;
-using ParamItem =
-    std::optional<std::variant<int32_t, std::string, Json::Value>>;
+/**
+ * @brief The single value type of the template engine. Json::Value covers
+ * null, boolean, integer, double, string, array and object, so every value
+ * has exactly one representation.
+ */
+using ParamValue = Json::Value;
+
+/// Parameters of a SQL statement, keyed by name.
+using ParamList = std::unordered_map<std::string, ParamValue>;
+
+/**
+ * @brief The result of evaluating an expression.
+ *
+ * Three-state semantics: std::nullopt means the value (or the parameter it
+ * reads) is missing; a JSON null inside means an explicit NULL was given;
+ * otherwise it is the value itself.
+ */
+using ParamItem = std::optional<ParamValue>;
 
 /**
  * @brief Converts a ParamItem to a boolean value.
  *
- * This function takes a ParamItem and converts it to a boolean value.
- * An empty value, 0, or an empty string are considered false.
- * All other cases are considered true.
+ * A value is false when it is missing (std::nullopt), JSON null, boolean
+ * false, numeric zero, or an empty string/array/object. All other values are
+ * true. The rules are identical regardless of the JSON type of the value.
  *
  * @param value The ParamItem to be converted.
  * @return bool The converted boolean value.
  *
- * @date 2026-08-08
+ * @date 2026-12-25
  * @since 0.5.2
  */
 bool toBool(const ParamItem &value);

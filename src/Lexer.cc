@@ -3,7 +3,7 @@
  * @brief Implementation of the Lexer class.
  *
  * @author tanglong3bf
- * @date 2026-12-24
+ * @date 2026-12-25
  * @version 0.6.6
  */
 #include "Lexer.h"
@@ -17,6 +17,10 @@ Token Lexer::next()
 {
     if (done())
     {
+        if (parenDepth_ > 0)
+        {
+            throw runtime_error("Unexpected end of template: unclosed expression at position " + std::to_string(pos_));
+        }
         return {Done};
     }
     static const unordered_map<char, TokenType> tokenMap = {
@@ -68,9 +72,13 @@ Token Lexer::next()
         return {NormalText, value};
     }
     // Skip whitespace characters
-    while (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+    while (!done() && (c == ' ' || c == '\t' || c == '\r' || c == '\n'))
     {
         c = sql_[++pos_];
+    }
+    if (done())
+    {
+        throw runtime_error("Unexpected end of template: unclosed expression at position " + std::to_string(pos_));
     }
 
     // Single character token
@@ -91,7 +99,10 @@ Token Lexer::next()
             goto label;
         case ')':
         case '}':
-            --parenDepth_;
+            if (--parenDepth_ < 0)
+            {
+                throw runtime_error("Unmatched '" + string(1, c) + "' in expression at position " + std::to_string(pos_));
+            }
             [[fallthrough]];
         case ',':
         case '{':
@@ -159,11 +170,12 @@ Token Lexer::next()
         return {String, str};
     }
     // Sub-SQL name or parameter name or keyword
-    else if (isalpha(c) || c == '_' || c & 0x80)
+    else if (isalpha(static_cast<unsigned char>(c)) || c == '_' || c & 0x80)
     {
         string identifier;
         while (!done() &&
-               (isalnum(sql_[pos_]) || sql_[pos_] == '_' || sql_[pos_] & 0x80))
+               (isalnum(static_cast<unsigned char>(sql_[pos_])) ||
+                sql_[pos_] == '_' || sql_[pos_] & 0x80))
         {
             identifier += sql_[pos_++];
         }
@@ -172,31 +184,31 @@ Token Lexer::next()
             if (identifier == "else" || identifier == "endif" ||
                 identifier == "endfor")
             {
-                --parenDepth_;
+                if (--parenDepth_ < 0)
+                {
+                    throw runtime_error("Unmatched '@" + identifier + "' in expression at position " + std::to_string(pos_));
+                }
             }
             return {keywordMap.at(identifier)};
         }
         return {Identifier, identifier};
     }
     // Parameter value, integer format
-    else if (isdigit(c))
+    else if (isdigit(static_cast<unsigned char>(c)))
     {
         string num;
-        while (!done() && (isdigit(sql_[pos_])))
+        while (!done() && (isdigit(static_cast<unsigned char>(sql_[pos_]))))
         {
             num += sql_[pos_++];
         }
-        if (num.size() == 1)
-        {
-            return {Integer, num};
-        }
-        else if (num.size() > 1 && num[0] == '0')
+        if (num.size() > 1 && num[0] == '0')
         {
             size_t i = 1;
             for (; i < num.size() && num[i] == '0'; ++i)
                 ;
             return {Integer, i == num.size() ? "0" : num.substr(i)};
         }
+        return {Integer, num};
     }
 
     throw runtime_error("Invalid expression(" + std::to_string(pos_) +

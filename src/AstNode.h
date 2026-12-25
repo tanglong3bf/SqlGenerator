@@ -4,7 +4,7 @@
  * used by the SQL generator.
  *
  * @author tanglong3bf
- * @date 2026-12-24
+ * @date 2026-12-25
  * @version 0.6.6
  */
 #pragma once
@@ -148,7 +148,7 @@ class NormalTextNode : public ASTNode
      */
     virtual ParamItem getValue(const ParamList & = {}) const override
     {
-        return text_;
+        return ParamValue(text_);
     }
 
     virtual void printInner(std::vector<int> indentFlags) const override;
@@ -190,7 +190,7 @@ class NumberNode : public ASTNode
      */
     virtual ParamItem getValue(const ParamList & = {}) const override
     {
-        return value_;
+        return ParamValue(value_);
     }
 
     virtual void printInner(std::vector<int> indentFlags) const override;
@@ -232,7 +232,7 @@ class StringNode : public ASTNode
      */
     virtual ParamItem getValue(const ParamList & = {}) const override
     {
-        return value_;
+        return ParamValue(value_);
     }
 
     virtual void printInner(std::vector<int> indentFlags) const override;
@@ -552,7 +552,7 @@ class NotNode : public LogicalOpCode
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override
     {
-        return toBool(left_->getValue(params)) ? 0 : 1;
+        return ParamValue(!toBool(left_->getValue(params)));
     }
 
     virtual void printInner(std::vector<int> indentFlags) const override;

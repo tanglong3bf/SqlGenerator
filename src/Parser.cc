@@ -3,13 +3,12 @@
  * @brief Implementation of the Parser class.
  *
  * @author tanglong3bf
- * @date 2026-12-24
+ * @date 2026-12-25
  * @version 0.6.6
  */
 #include "Parser.h"
 #include <drogon/utils/Utilities.h>
 #include <array>
-#include <cassert>
 #include <iostream>
 #include <stdexcept>
 
@@ -123,6 +122,8 @@ string Parser::render(const ParamList &params) const
 }
 
 // sql ::= [NormalText] {(sub_sql|print_expr|if_stmt|for_loop) [NormalText]}
+// An empty statement block yields an empty text node instead of nullptr, so
+// that it renders to an empty string without null checks at every consumer.
 ASTNodePtr Parser::sql()
 {
     ASTNodePtr head;
@@ -162,7 +163,7 @@ ASTNodePtr Parser::sql()
             }
             else
             {
-                return head;
+                return head ? head : make_shared<NormalTextNode>("");
             }
         }
         else if (ahead_[0].type() == Dollar)
@@ -171,7 +172,7 @@ ASTNodePtr Parser::sql()
         }
         else
         {
-            return head;
+            return head ? head : make_shared<NormalTextNode>("");
         }
         if (ahead_[0].type() == NormalText)
         {
@@ -434,7 +435,7 @@ ASTNodePtr Parser::compExpr()
 // for_loop ::= "@" "for" "("
 //              (Identifier|"(" Identifier "," Identifier ")") "in" expr
 //              ["," "separator" "=" String]
-//              ")" sql "@" "endif"
+//              ")" sql "@" "endfor"
 ASTNodePtr Parser::forLoop()
 {
     match(At);
@@ -474,7 +475,13 @@ ASTNodePtr Parser::forLoop()
 
 string Parser::match(TokenType type)
 {
-    assert(ahead_[0].type() == type);
+    if (ahead_[0].type() != type)
+    {
+        throw runtime_error("Syntax error near position " +
+                            std::to_string(lexer_.position()) + ": expected " +
+                            to_string(type) + ", got " +
+                            to_string(ahead_[0].type()) + ".");
+    }
     auto value = ahead_[0].value();
     nextToken();
     return value;
