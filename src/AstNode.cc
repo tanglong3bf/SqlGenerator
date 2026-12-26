@@ -126,8 +126,9 @@ ParamItem ArrayNode::getValue(const ParamList &params) const
             return json[memberName];
         }
     }
-    // An unresolved index behaves like a missing member: null result.
-    return ParamValue();
+    // An unresolved index behaves like a missing member: no value, rendered
+    // as empty text (not the literal "NULL").
+    return nullopt;
 }
 
 ParamItem SubSqlNode::getValue(const ParamList &params) const

@@ -1,164 +1,386 @@
-#include <json/value.h>
-#include <json/reader.h>
+/**
+ * @file test.cc
+ * @brief Assertion-based regression suite for the SqlGenerator plugin.
+ *
+ * Positive cases run against ./config.json; error cases use inline configs so
+ * that every startup-validation path gets its own SqlGenerator instance.
+ * Exits non-zero when any check fails.
+ */
+#include <json/json.h>
 #include <fstream>
 #include <iostream>
+#include <sstream>
+#include <stdexcept>
+#include <string>
 
 #include "../src/SqlGenerator.h"
 
 using namespace ::std;
 using namespace ::tl::sql;
 
+static int passed = 0;
+static int failed = 0;
+
+static void report(bool ok, const string &label, const string &detail = "")
+{
+    cout << (ok ? "  PASS  " : "  FAIL  ") << label;
+    if (!ok && !detail.empty())
+    {
+        cout << "\n        got: " << detail;
+    }
+    cout << "\n";
+    ++(ok ? passed : failed);
+}
+
+static Json::Value parseJson(const string &text)
+{
+    Json::CharReaderBuilder builder;
+    Json::Value value;
+    string errs;
+    istringstream iss(text);
+    if (!Json::parseFromStream(builder, iss, &value, &errs))
+    {
+        throw runtime_error("bad inline test config: " + errs);
+    }
+    return value;
+}
+
+static void expectSql(const SqlGenerator &gen,
+                      const string &label,
+                      const string &name,
+                      const ParamList &params,
+                      const string &expected)
+{
+    try
+    {
+        const auto sql = gen.getSql(name, params);
+        report(sql == expected, label, sql == expected ? "" : sql);
+    }
+    catch (const exception &e)
+    {
+        report(false, label, string("threw: ") + e.what());
+    }
+}
+
+// Expects getSql to throw, with a message containing whatSubstring.
+static void expectSqlThrows(const SqlGenerator &gen,
+                            const string &label,
+                            const string &name,
+                            const ParamList &params,
+                            const string &whatSubstring)
+{
+    try
+    {
+        gen.getSql(name, params);
+        report(false, label, "no throw");
+    }
+    catch (const exception &e)
+    {
+        const bool ok = string(e.what()).find(whatSubstring) != string::npos;
+        report(ok, label, ok ? "" : string("message: ") + e.what());
+    }
+}
+
+// Expects initAndStart of a fresh plugin (inline config) to throw, with a
+// message containing whatSubstring.
+static void expectInitThrows(const string &label,
+                             const string &configJson,
+                             const string &whatSubstring)
+{
+    try
+    {
+        SqlGenerator gen;
+        gen.initAndStart(parseJson(configJson));
+        report(false, label, "no throw");
+    }
+    catch (const exception &e)
+    {
+        const bool ok = string(e.what()).find(whatSubstring) != string::npos;
+        report(ok, label, ok ? "" : string("message: ") + e.what());
+    }
+}
+
 int main()
 {
     Json::Value config;
-    ifstream ifs;
-    ifs.open("./config.json");
-
-    if (!ifs.is_open())
     {
-        cerr << "Failed to open config.json" << endl;
+        ifstream ifs("./config.json");
+        if (!ifs.is_open())
+        {
+            cerr << "Failed to open config.json\n";
+            return 1;
+        }
+        Json::CharReaderBuilder builder;
+        string errs;
+        if (!Json::parseFromStream(builder, ifs, &config, &errs))
+        {
+            cerr << "Failed to parse config.json: " << errs << "\n";
+            return 1;
+        }
+    }
+    SqlGenerator gen;
+    try
+    {
+        gen.initAndStart(config);
+    }
+    catch (const exception &e)
+    {
+        cerr << "initAndStart failed: " << e.what() << "\n";
         return 1;
     }
 
-    Json::CharReaderBuilder builder;
-    JSONCPP_STRING errs;
-    if (!Json::parseFromStream(builder, ifs, &config, &errs))
-    {
-        cerr << "Failed to parse config.json" << endl;
-        cerr << errs << endl;
-        return 1;
-    }
-    SqlGenerator sqlGenerator;
-    sqlGenerator.initAndStart(config);
+    cout << "== basics ==\n";
+    expectSql(gen,
+              "plain text passthrough",
+              "plain",
+              {},
+              "SELECT COUNT(*) FROM users");
+    expectSql(gen,
+              "int and string substitution",
+              "substitute",
+              {{"user_id", Json::Value(7)}, {"name", Json::Value("bob")}},
+              "SELECT * FROM users WHERE id = 7 AND name = 'bob'");
+    expectSql(gen,
+              "missing param renders empty",
+              "substitute",
+              {{"user_id", Json::Value(7)}},
+              "SELECT * FROM users WHERE id = 7 AND name = ''");
+    expectSql(gen,
+              "explicit null renders NULL",
+              "substitute",
+              {{"user_id", Json::Value(7)}, {"name", Json::nullValue}},
+              "SELECT * FROM users WHERE id = 7 AND name = 'NULL'");
+    expectSql(gen,
+              "bool and null rendering",
+              "bool_render",
+              {{"b1", Json::Value(true)},
+               {"b2", Json::Value(false)},
+               {"n", Json::nullValue}},
+              "true-false-NULL");
+    expectSql(gen,
+              "default params used",
+              "defaults",
+              {},
+              "SELECT * FROM users LIMIT 10 OFFSET 0");
+    expectSql(gen,
+              "caller overrides default",
+              "defaults",
+              {{"limit", Json::Value(5)}},
+              "SELECT * FROM users LIMIT 5 OFFSET 0");
 
-    auto printTokens = [&sqlGenerator](const std::string &name,
-                                       const string &subSqlName = "main") {
-        sqlGenerator.printTokens(name, subSqlName);
-    };
+    cout << "== sub-SQL ==\n";
+    expectSql(gen,
+              "sub-SQL with shorthand param",
+              "sub_sql",
+              {{"raw_name", Json::Value("ali")}},
+              "SELECT * FROM users WHERE name LIKE '%ali%'");
+    expectSql(gen,
+              "chained sub-SQL param pass-through",
+              "sub_sql_chain",
+              {{"user_id", Json::Value(3)}},
+              "mid[<3>]");
+    expectSql(gen,
+              "sub-SQL own defaults",
+              "sub_sql_defaults",
+              {},
+              "SELECT LIMIT 20 OFFSET 40");
 
-    auto printAST = [&sqlGenerator](const std::string &name,
-                                    const string &subSqlName = "main") {
-        sqlGenerator.printAST(name, subSqlName);
-    };
+    cout << "== member access ==\n";
+    Json::Value user;
+    user["profile"]["city"] = "sh";
+    user["profile"]["zip"] = "200000";
+    user["tags"] = Json::Value(Json::arrayValue);
+    user["tags"][0] = "a";
+    user["tags"][1] = "b";
+    expectSql(gen,
+              "dot / index / quoted-key / missing access",
+              "members",
+              {{"u", user}},
+              "city=sh tag=b zip=200000 miss= idx=");
 
-    auto getSqlAndPrint = [&sqlGenerator](const std::string &name,
-                                          const ParamList &param = {}) {
-        auto sql = sqlGenerator.getSql(name, param);
-        std::cout << "SQL of " << name << ": " << std::endl;
-        std::cout << "\033[92m" << sql << "\033[0m" << std::endl;
-    };
+    cout << "== conditionals ==\n";
+    expectSql(gen,
+              "if truthy int",
+              "if_branches",
+              {{"flag", Json::Value(1)}},
+              "X[on] Y");
+    expectSql(gen,
+              "if falsy int",
+              "if_branches",
+              {{"flag", Json::Value(0)}},
+              "X[off] Y");
+    expectSql(gen,
+              "if truthy string",
+              "if_branches",
+              {{"flag", Json::Value("ok")}},
+              "X[on] Y");
+    expectSql(gen,
+              "if empty string",
+              "if_branches",
+              {{"flag", Json::Value("")}},
+              "X[off] Y");
+    expectSql(gen,
+              "if bool true",
+              "if_branches",
+              {{"flag", Json::Value(true)}},
+              "X[on] Y");
+    expectSql(gen,
+              "if explicit null",
+              "if_branches",
+              {{"flag", Json::nullValue}},
+              "X[off] Y");
+    expectSql(gen, "if missing param", "if_branches", {}, "X[off] Y");
+    expectSql(gen, "elif first", "if_elif", {{"a", Json::Value(1)}}, "A");
+    expectSql(gen,
+              "elif second",
+              "if_elif",
+              {{"a", Json::Value(0)}, {"b", Json::Value(1)}},
+              "B");
+    expectSql(gen,
+              "elif third",
+              "if_elif",
+              {{"a", Json::Value(0)},
+               {"b", Json::Value(0)},
+               {"c", Json::Value("x")}},
+              "C");
+    expectSql(gen, "elif falls to else", "if_elif", {}, " D");
+    expectSql(gen, "if without else renders nothing", "if_no_else", {}, "Y Z");
+    expectSql(gen,
+              "if without else taken",
+              "if_no_else",
+              {{"a", Json::Value(1)}},
+              "YA Z");
+    expectSql(
+        gen, "not / and / or", "logic_ops", {{"b", Json::Value(1)}}, "13");
+    expectSql(gen,
+              "eq / neq / null / cross-type",
+              "compare_ops",
+              {{"x", Json::Value(5)},
+               {"y", Json::Value(7)},
+               {"s", Json::Value("5")}},
+              "ABC");
 
-    printTokens("count_user");
-    printAST("count_user");
-    getSqlAndPrint("count_user");
+    cout << "== loops ==\n";
+    Json::Value xs = Json::Value(Json::arrayValue);
+    xs.append("a");
+    xs.append("b");
+    xs.append("c");
+    expectSql(gen,
+              "array with index and separator",
+              "for_array",
+              {{"xs", xs}},
+              "0:a,1:b,2:c");
+    Json::Value m;
+    m["b"] = 2;
+    m["a"] = 1;
+    expectSql(
+        gen, "object with key as index", "for_object", {{"m", m}}, "a=1; b=2");
+    Json::Value nums = Json::Value(Json::arrayValue);
+    nums.append(1);
+    nums.append(2);
+    expectSql(gen, "loop without index", "for_no_index", {{"xs", nums}}, "1,2");
+    expectSql(gen,
+              "loop without separator",
+              "for_no_separator",
+              {{"xs", nums}},
+              "12");
+    expectSql(gen,
+              "empty array loop",
+              "for_empty",
+              {{"xs", Json::Value(Json::arrayValue)}},
+              "A B");
+    expectSql(gen, "missing collection loop", "for_empty", {}, "A B");
+    Json::Value rows = Json::Value(Json::arrayValue);
+    Json::Value row0 = Json::Value(Json::arrayValue);
+    row0.append(1);
+    row0.append(2);
+    Json::Value row1 = Json::Value(Json::arrayValue);
+    row1.append(3);
+    rows.append(row0);
+    rows.append(row1);
+    expectSql(
+        gen, "nested loops", "for_nested", {{"rows", rows}}, "00:1,01:2|10:3");
 
-    printTokens("get_user_by_id");
-    printAST("get_user_by_id");
-    getSqlAndPrint("get_user_by_id", {{"user_id", 1}});
+    cout << "== integration ==\n";
+    expectSql(gen,
+              "recursive menu with sub-SQL defaults",
+              "menu",
+              {{"menu_id", Json::Value(2)}},
+              "WITH RECURSIVE menu_tree AS (SELECT  id ,  parent_id  FROM "
+              "menu WHERE id=2 UNION ALL SELECT  m.id ,  m.parent_id  FROM "
+              "menu m INNER JOIN menu_tree mt ON m.parent_id = mt.id) "
+              "SELECT * FROM menu_tree");
 
-    printTokens("get_user_paginated");
-    printAST("get_user_paginated");
-    getSqlAndPrint("get_user_paginated", {{"limit", 10}, {"offset", 300}});
+    cout << "== runtime errors ==\n";
+    expectSqlThrows(gen,
+                    "unknown SQL name",
+                    "no_such_sql",
+                    {},
+                    "not found in SqlGenerator config");
+    expectSqlThrows(gen,
+                    "object interpolation rejected",
+                    "render_error",
+                    {{"o", user["profile"]}},
+                    "Cannot interpolate a JSON object");
+    expectSqlThrows(gen,
+                    "array interpolation rejected",
+                    "render_error",
+                    {{"a", user["tags"]}},
+                    "Cannot interpolate a JSON array");
+    expectSqlThrows(gen,
+                    "loop over int rejected",
+                    "for_error",
+                    {{"n", Json::Value(5)}},
+                    "For-loop collection must be a JSON array or object");
+    expectSqlThrows(gen,
+                    "loop over string rejected",
+                    "for_error",
+                    {{"n", Json::Value("x")}},
+                    "For-loop collection must be a JSON array or object");
 
-    printTokens("insert_user");
-    printAST("insert_user");
-    getSqlAndPrint("insert_user", {{"username", string("zhangsan")}});
+    cout << "== startup errors ==\n";
+    expectInitThrows("sqls must be an object",
+                     R"json({"sqls": 5})json",
+                     "'sqls' must be an object");
+    expectInitThrows("SQL item must be string or object",
+                     R"json({"sqls": {"a": 5}})json",
+                     "SQL 'a' must be a string or an object");
+    expectInitThrows("sub-SQL must have a string sql member",
+                     R"json({"sqls": {"a": {"main": 5}}})json",
+                     "SQL 'a.main' must be a string or an object with a "
+                     "string 'sql' member");
+    expectInitThrows("unclosed expression at end",
+                     R"json({"sqls": {"a": "SELECT ${"}})json",
+                     "SQL 'a.main': Unexpected end of template");
+    expectInitThrows("unclosed string literal",
+                     R"json({"sqls": {"a": "@if(x == 'y) z@endif"}})json",
+                     "SQL 'a.main': Invalid expression. Unclosed string.");
+    expectInitThrows("trailing unparsed token",
+                     R"json({"sqls": {"a": "SELECT @and(x) y"}})json",
+                     "SQL 'a.main': Invalid expression. Unexpected trailing "
+                     "token");
+    expectInitThrows("undefined sub-SQL reference",
+                     R"json({"sqls": {"a": "SELECT @nope()"}})json",
+                     "references undefined sub-SQL 'nope'");
+    expectInitThrows(
+        "circular sub-SQL reference",
+        R"json({"sqls": {"a": {"main": "@b()", "b": "@main()"}}})json",
+        "Circular sub-SQL reference");
+    expectInitThrows("self reference",
+                     R"json({"sqls": {"a": {"main": "@main()"}}})json",
+                     "Circular sub-SQL reference");
+    expectInitThrows("negative integer literal unsupported",
+                     R"json({"sqls": {"a": "${x == -1}"}})json",
+                     "SQL 'a.main': Invalid expression");
+    expectInitThrows("integer overflow rejected",
+                     R"json({"sqls": {"a": "${9999999999}"}})json",
+                     "SQL 'a.main'");
 
-    printTokens("get_height_more_than_avg");
-    printAST("get_height_more_than_avg");
-    printTokens("get_height_more_than_avg", "get_avg_height");
-    printAST("get_height_more_than_avg", "get_avg_height");
-    getSqlAndPrint("get_height_more_than_avg");
+    cout << "== debug interfaces (smoke, no assertions) ==\n";
+    gen.printTokens("substitute");
+    gen.printAST("substitute");
+    report(true, "printTokens / printAST did not crash");
 
-    printTokens("sub_sql_param");
-    printAST("sub_sql_param");
-    printTokens("sub_sql_param", "level1");
-    printAST("sub_sql_param", "level1");
-    getSqlAndPrint("sub_sql_param", {{"param", string("param")}});
-
-    printTokens("deep_param");
-    printAST("deep_param");
-    printTokens("deep_param", "level1");
-    printAST("deep_param", "level1");
-    printTokens("deep_param", "level2");
-    printAST("deep_param", "level2");
-    getSqlAndPrint("deep_param", {{"param", string("param")}});
-
-    printTokens("ignore_param");
-    printAST("ignore_param");
-    printTokens("ignore_param", "level1");
-    printAST("ignore_param", "level1");
-    printTokens("ignore_param", "level2");
-    printAST("ignore_param", "level2");
-    getSqlAndPrint("ignore_param", {{"param", string("ignore_param")}});
-
-    printTokens("object_param");
-    printAST("object_param");
-    Json::Value param;
-    param["province"] = "hlj";
-    param["city"] = "sfh";
-    getSqlAndPrint("object_param", {{"address", param}});
-
-    printTokens("array_param");
-    printAST("array_param");
-    Json::Value param2;
-    param2[0] = "hlj";
-    param2[1] = "sfh";
-    getSqlAndPrint("array_param", {{"address", param2}});
-
-    printTokens("array_object_param");
-    printAST("array_object_param");
-    printTokens("array_object_param", "user_value");
-    printAST("array_object_param", "user_value");
-    Json::Value param3;
-    param3[0]["name"] = "zhangsan";
-    param3[0]["address"]["province"] = "hlj";
-    param3[0]["address"]["city"] = "sfh";
-    param3[1]["name"] = "lisi";
-    param3[1]["address"]["province"] = "hlj";
-    param3[1]["address"]["city"] = "mdj";
-    getSqlAndPrint("array_object_param", {{"users", param3}});
-
-    printTokens("array_object_param_with_array_param");
-    printAST("array_object_param_with_array_param");
-    printTokens("array_object_param_with_array_param", "user_value");
-    printAST("array_object_param_with_array_param", "user_value");
-    Json::Value param4;
-    param4[0]["name"] = "张三";
-    param4[0]["address"][0] = "黑龙江";
-    param4[0]["address"][1] = "绥芬河";
-    param4[1]["name"] = "李四";
-    param4[1]["address"][0] = "黑龙江";
-    param4[1]["address"][1] = "牡丹江";
-    getSqlAndPrint("array_object_param_with_array_param", {{"users", param4}});
-
-    printTokens("if_else_test");
-    printAST("if_else_test");
-    getSqlAndPrint("if_else_test");
-
-    printTokens("for_test");
-    printAST("for_test");
-    getSqlAndPrint("for_test");
-
-    printTokens("for_test2");
-    printAST("for_test2");
-    getSqlAndPrint("for_test2");
-
-    printTokens("get_menu_with_submenu");
-    printAST("get_menu_with_submenu");
-    printTokens("get_menu_with_submenu", "recursive_query");
-    printAST("get_menu_with_submenu", "recursive_query");
-    printTokens("get_menu_with_submenu", "root_node");
-    printAST("get_menu_with_submenu", "root_node");
-    printTokens("get_menu_with_submenu", "child_nodes");
-    printAST("get_menu_with_submenu", "child_nodes");
-    getSqlAndPrint("get_menu_with_submenu", {{"menu_id", 1}});
-
-    printTokens("aaa");
-    printAST("aaa");
-    getSqlAndPrint("aaa");
-    getSqlAndPrint("aaa", {{"aa", Json::nullValue}});
-    getSqlAndPrint("aaa", {{"aa", 123456}});
-
-    return 0;
+    cout << "\n" << passed << " passed, " << failed << " failed\n";
+    return failed == 0 ? 0 : 1;
 }

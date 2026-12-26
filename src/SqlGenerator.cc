@@ -101,7 +101,14 @@ void SqlGenerator::buildParsers()
         auto &nameParsers = parsers_[name];
         if (item.isString())
         {
-            nameParsers.emplace("main", Parser(item.asString()));
+            try
+            {
+                nameParsers.emplace("main", Parser(item.asString()));
+            }
+            catch (const exception &e)
+            {
+                throw runtime_error("SQL '" + name + ".main': " + e.what());
+            }
         }
         else if (item.isObject())
         {
@@ -135,7 +142,15 @@ void SqlGenerator::buildParsers()
                         "' must be a string or an object with a string "
                         "'sql' member.");
                 }
-                nameParsers.emplace(subSqlName, Parser(sql, defaults));
+                try
+                {
+                    nameParsers.emplace(subSqlName, Parser(sql, defaults));
+                }
+                catch (const exception &e)
+                {
+                    throw runtime_error("SQL '" + name + "." + subSqlName +
+                                        "': " + e.what());
+                }
             }
         }
         else
@@ -150,7 +165,7 @@ void SqlGenerator::buildParsers()
             {
                 pair.second.build();
             }
-            catch (const runtime_error &e)
+            catch (const exception &e)
             {
                 throw runtime_error("SQL '" + name + "." + pair.first +
                                     "': " + e.what());
