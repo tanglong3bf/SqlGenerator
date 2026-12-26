@@ -102,6 +102,15 @@ void Parser::printAST()
     root_->print(indentFlags, true);
 }
 
+// Describes a token for error messages: its value when it has one, else its
+// type name.
+static string describeToken(const Token &token)
+{
+    return token.value().empty()
+               ? to_string(token.type())
+               : "'" + token.value() + "' (" + to_string(token.type()) + ")";
+}
+
 void Parser::build()
 {
     if (root_)
@@ -112,7 +121,9 @@ void Parser::build()
     root_ = sql();
     if (!lexer_.done())
     {
-        throw runtime_error("Invalid expression.");
+        throw runtime_error("Invalid expression. Unexpected trailing token " +
+                            describeToken(ahead_[0]) + " near position " +
+                            std::to_string(lexer_.position()) + ".");
     }
 }
 
@@ -230,7 +241,8 @@ ASTNodePtr Parser::expr()
         return variableNode;
     }
     throw runtime_error("Invalid expression. Unexpected token: " +
-                        to_string(ahead_[0].type()));
+                        describeToken(ahead_[0]) + " near position " +
+                        std::to_string(lexer_.position()) + ".");
 }
 
 // param_suffix ::= "[" expr "]" | "." Identifier

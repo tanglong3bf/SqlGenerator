@@ -146,7 +146,15 @@ void SqlGenerator::buildParsers()
         }
         for (auto &pair : nameParsers)
         {
-            pair.second.build();
+            try
+            {
+                pair.second.build();
+            }
+            catch (const runtime_error &e)
+            {
+                throw runtime_error("SQL '" + name + "." + pair.first +
+                                    "': " + e.what());
+            }
         }
     }
     linkParsers();
