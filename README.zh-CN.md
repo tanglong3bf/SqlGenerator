@@ -82,7 +82,7 @@ plugins:
           main: WITH RECURSIVE menu_tree AS (@recursive_query(id=menu_id)) SELECT * FROM menu_tree
           # @root_node(id=id) 可以简写为 @root_node(id)
           recursive_query:
-            sql: "@root_node(id=id, column_names) UNION ALL @child_nodes(column_names)"
+            sql: '@root_node(id=id, column_names) UNION ALL @child_nodes(column_names)'
             params:
               column_names:
                 - id
@@ -94,6 +94,8 @@ plugins:
 ### 生成 SQL 语句
 
 你可以使用 `SqlGenerator` 类的 `getSql` 方法获取 SQL 语句。该方法接受 SQL 语句的名称和一个可选的参数列表。
+
+插件在启动时校验配置：配置非法、模板语法错误、子 SQL 引用未定义或存在循环引用，抛出 `std::runtime_error`。
 
 ```cpp
 #include <drogon/drogon.h>

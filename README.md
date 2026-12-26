@@ -82,7 +82,7 @@ plugins:
           main: WITH RECURSIVE menu_tree AS (@recursive_query(id=menu_id)) SELECT * FROM menu_tree
           # @root_node(id=id) can be simplified as @root_node(id)
           recursive_query:
-            sql: "@root_node(id=id, column_names) UNION ALL @child_nodes(column_names)"
+            sql: '@root_node(id=id, column_names) UNION ALL @child_nodes(column_names)'
             params:
               column_names:
                 - id
@@ -94,6 +94,8 @@ plugins:
 ### Generating SQL Statements
 
 You can get SQL statements using the `getSql` method of the `SqlGenerator` class. This method accepts the name of the SQL statement and an optional map of parameters.
+
+The plugin validates the configuration at startup: an invalid configuration, a template syntax error, or an undefined or circular sub-SQL reference throws `std::runtime_error`.
 
 ```cpp
 #include <drogon/drogon.h>
