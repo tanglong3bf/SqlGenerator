@@ -4,11 +4,10 @@
  * SQL generation and AST printing.
  *
  * @author tanglong3bf
- * @date 2026-12-25
+ * @date 2026-12-26
  * @version 0.7.0
  */
 #include "AstNode.h"
-#include <trantor/utils/Logger.h>
 #include <iostream>
 
 using namespace ::std;
@@ -63,8 +62,11 @@ string ASTNode::generateSql(const ParamList &params) const
         }
         else  // object or array
         {
-            LOG_WARN << "Json::Value(type: " << json.type()
-                     << ") is not supported to be converted to string";
+            throw runtime_error(
+                "Cannot interpolate a JSON " +
+                string(json.isArray() ? "array" : "object") +
+                " into SQL text. Pass a scalar value, or iterate it with "
+                "@for.");
         }
     }
     if (nextSibling_)

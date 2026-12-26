@@ -4,7 +4,7 @@
  * used by the SQL generator.
  *
  * @author tanglong3bf
- * @date 2026-12-25
+ * @date 2026-12-26
  * @version 0.7.0
  */
 #pragma once
@@ -61,6 +61,8 @@ class ASTNode
      *
      * @param params A list of parameters to be used in SQL generation.
      * @return std::string The generated SQL string.
+     * @throws std::runtime_error if a JSON object or array is interpolated
+     *         into the SQL text.
      */
     std::string generateSql(const ParamList &params = {}) const;
 
