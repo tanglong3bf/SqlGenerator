@@ -98,10 +98,12 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
      * @param subSqlName The name of the sub-SQL statement.
      * @param params A map of parameter names and their values.
      * @return The sub-SQL statement with parameters substituted.
+     *
+     * @note Default parameters of the sub-SQL are merged by the Parser itself.
      */
     std::string getSubSql(const std::string &name,
                           const std::string &subSqlName,
-                          ParamList params) const;
+                          const ParamList &params) const;
 
     /**
      * @brief Retrieves a simple SQL statement by name.
@@ -114,12 +116,24 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
 
     /**
      * @brief Builds the parser of every SQL statement and sub-SQL statement
-     * defined in the configuration, once during initialization.
+     * defined in the configuration, once during initialization, then links
+     * their sub-SQL references.
      *
-     * @date 2026-12-24
+     * @date 2026-12-26
      * @since 0.6.6
      */
     void buildParsers();
+
+    /**
+     * @brief Links every sub-SQL reference to its target Parser.
+     *
+     * Reports undefined references and circular references as startup errors.
+     * Must run after all parsers are built.
+     *
+     * @date 2026-12-26
+     * @since 0.7.1
+     */
+    void linkParsers();
 
     /**
      * @brief Checks that a parser exists for the given SQL statement and

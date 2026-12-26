@@ -5,10 +5,12 @@
  *
  * @author tanglong3bf
  * @date 2026-12-26
- * @version 0.7.0
+ * @version 0.7.1
  */
 #include "AstNode.h"
+#include "Parser.h"
 #include <iostream>
+#include <stdexcept>
 
 using namespace ::std;
 using namespace ::tl::sql;
@@ -130,6 +132,11 @@ ParamItem ArrayNode::getValue(const ParamList &params) const
 
 ParamItem SubSqlNode::getValue(const ParamList &params) const
 {
+    if (!linked_)
+    {
+        throw logic_error("Sub-SQL '" + name_ +
+                          "' was not linked before rendering.");
+    }
     ParamList subParams;
     for (const auto &param : params_)
     {
@@ -139,7 +146,45 @@ ParamItem SubSqlNode::getValue(const ParamList &params) const
             subParams.emplace(param.first, *paramValue);
         }
     }
-    return ParamValue(subSqlGetter_(name_, subParams));
+    return ParamValue(linked_->render(subParams));
+}
+
+void ASTNode::linkSubSql(const SubSqlResolver &resolve)
+{
+    if (nextSibling_)
+    {
+        nextSibling_->linkSubSql(resolve);
+    }
+}
+
+void SubSqlNode::linkSubSql(const SubSqlResolver &resolve)
+{
+    linked_ = resolve(name_);
+    for (const auto &param : params_)
+    {
+        param.second->linkSubSql(resolve);
+    }
+    ASTNode::linkSubSql(resolve);
+}
+
+void IfStmtNode::linkSubSql(const SubSqlResolver &resolve)
+{
+    ifStmt_->linkSubSql(resolve);
+    for (const auto &elif : elIfStmts_)
+    {
+        elif.second->linkSubSql(resolve);
+    }
+    if (elseStmt_)
+    {
+        elseStmt_->linkSubSql(resolve);
+    }
+    ASTNode::linkSubSql(resolve);
+}
+
+void ForLoopNode::linkSubSql(const SubSqlResolver &resolve)
+{
+    loopBody_->linkSubSql(resolve);
+    ASTNode::linkSubSql(resolve);
 }
 
 ParamItem AndNode::getValue(const ParamList &params) const

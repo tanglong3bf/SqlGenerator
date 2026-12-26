@@ -19,6 +19,12 @@
 namespace tl::sql
 {
 
+class Parser;
+
+/// Resolves a sub-SQL name to the linked Parser of the target template.
+/// Throws std::runtime_error if the name cannot be resolved.
+using SubSqlResolver = std::function<const Parser *(const std::string &)>;
+
 /**
  * @class ASTNode
  *
@@ -73,8 +79,24 @@ class ASTNode
      *
      * @param params A list of parameters that may affect the node's value.
      * @return ParamItem The value of the node.
+     *
+     * @since 0.0.1
      */
     virtual ParamItem getValue(const ParamList &params = {}) const = 0;
+
+    /**
+     * @brief Links sub-SQL references in this node subtree to their Parsers.
+     *
+     * The default implementation only walks the sibling chain. Nodes that own
+     * statement subtrees (if/for/sub-SQL parameters) override this to recurse
+     * into them. Must be called once after the whole template table exists.
+     *
+     * @param resolve Maps a sub-SQL name to the target Parser.
+     *
+     * @date 2026-12-26
+     * @since 0.7.1
+     */
+    virtual void linkSubSql(const SubSqlResolver &resolve);
 
     /**
      * @brief Print the current node and its sibling nodes
@@ -470,21 +492,19 @@ class ArrayNode : public BinaryOpNode
  * @brief Represents a sub-SQL node in the AST.
  *
  * SubSqlNode is a concrete class representing a node that contains a sub-SQL
- * query. It overrides the getValue method to retrieve the sub-SQL query as a
- * string.
+ * query. The target template is resolved by name only once, during the
+ * linkSubSql pass of SqlGenerator::buildParsers, and rendered directly through
+ * the linked Parser afterwards.
  *
- * @date 2025-02-11
+ * @date 2026-12-26
  * @since 0.5.2
  */
 class SubSqlNode : public ASTNode
 {
   public:
-    SubSqlNode(
-        const std::string &name,
-        const std::function<std::string(const std::string &, const ParamList &)>
-            &subSqlGetter,
-        const std::unordered_map<std::string, ASTNodePtr> &params = {})
-        : ASTNode(), name_(name), subSqlGetter_(subSqlGetter), params_(params)
+    SubSqlNode(const std::string &name,
+               const std::unordered_map<std::string, ASTNodePtr> &params = {})
+        : ASTNode(), name_(name), params_(params)
     {
     }
 
@@ -494,14 +514,27 @@ class SubSqlNode : public ASTNode
     /**
      * @brief Gets the value of the node.
      *
-     * This method retrieves the sub-SQL query as a string using the provided
-     * sub-SQL getter function and parameters.
+     * This method renders the linked sub-SQL template with the evaluated
+     * parameters.
      *
      * @param params A list of parameters (used to resolve variable values in
      * the sub-SQL query).
      * @return ParamItem The sub-SQL query as a string.
+     * @throws std::logic_error if the node was not linked before rendering.
+     *
+     * @date 2026-12-26
+     * @since 0.5.2
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override;
+
+    /**
+     * @brief Binds this node (and nested sub-SQL parameters) to target
+     * Parsers.
+     *
+     * @date 2026-12-26
+     * @since 0.7.1
+     */
+    virtual void linkSubSql(const SubSqlResolver &resolve) override;
 
     virtual void printInner(std::vector<int> indentFlags) const override;
 
@@ -512,10 +545,9 @@ class SubSqlNode : public ASTNode
 
   private:
     std::string name_;  ///< The name of the sub-SQL query.
-    std::function<std::string(const std::string &, const ParamList &)>
-        subSqlGetter_;  ///< This function takes the name of the sub-SQL query
-                        ///< and a list of parameters, and returns the sub-SQL
-                        ///< query as a string.
+    const Parser
+        *linked_{nullptr};  ///< The linked Parser of the target template, set
+                            ///< once by linkSubSql; nullptr until then.
     std::unordered_map<std::string, ASTNodePtr>
         params_;  ///< Map of parameter names and their corresponding ASTNodePtr
                   ///< values.
@@ -761,6 +793,8 @@ class IfStmtNode : public ASTNode
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override;
 
+    virtual void linkSubSql(const SubSqlResolver &resolve) override;
+
     virtual void printInner(std::vector<int> indentFlags) const override;
 
     /**
@@ -837,6 +871,8 @@ class ForLoopNode : public ASTNode
      * @return A ParamItem containing the generated SQL string for the loop.
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override;
+
+    virtual void linkSubSql(const SubSqlResolver &resolve) override;
 
     virtual void printInner(std::vector<int> indentFlags) const override;
 

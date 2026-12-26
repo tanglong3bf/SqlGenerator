@@ -118,7 +118,16 @@ void Parser::build()
 
 string Parser::render(const ParamList &params) const
 {
-    return root_->generateSql(params);
+    if (defaults_.empty())
+    {
+        return root_->generateSql(params);
+    }
+    ParamList merged = params;
+    for (const auto &def : defaults_)
+    {
+        merged.emplace(def.first, def.second);
+    }
+    return root_->generateSql(merged);
 }
 
 // sql ::= [NormalText] {(sub_sql|print_expr|if_stmt|for_loop) [NormalText]}
@@ -255,7 +264,8 @@ ASTNodePtr Parser::subSql()
         params = paramList();
     }
     match(RParen);
-    return make_shared<SubSqlNode>(subSqlName, subSqlGetter_, params);
+    subSqlRefs_.insert(subSqlName);
+    return make_shared<SubSqlNode>(subSqlName, params);
 }
 
 // param_list ::= param_item { "," param_item }
