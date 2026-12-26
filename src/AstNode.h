@@ -5,7 +5,7 @@
  *
  * @author tanglong3bf
  * @date 2026-12-26
- * @version 0.7.0
+ * @version 0.7.1
  */
 #pragma once
 
@@ -35,7 +35,7 @@ using SubSqlResolver = std::function<const Parser *(const std::string &)>;
  * generating SQL. The class also defines an interface for getting the value of
  * the node and printing it.
  *
- * @date 2026-08-08
+ * @date 2026-12-26
  * @since 0.5.2
  */
 class ASTNode
@@ -53,6 +53,8 @@ class ASTNode
      * traversal of siblings.
      *
      * @param nextSibling A shared pointer to the next sibling ASTNode.
+     *
+     * @since 0.0.1
      */
     void setNextSibling(std::shared_ptr<ASTNode> nextSibling)
     {
@@ -69,6 +71,9 @@ class ASTNode
      * @return std::string The generated SQL string.
      * @throws std::runtime_error if a JSON object or array is interpolated
      *         into the SQL text.
+     *
+     * @date 2026-12-26
+     * @since 0.0.1
      */
     std::string generateSql(const ParamList &params = {}) const;
 
@@ -453,8 +458,9 @@ class MemberNode : public BinaryOpNode
  *
  * ArrayNode is a concrete class representing a node that accesses an element of
  * an array. It overrides the getValue method to retrieve the element's value.
+ * An unresolved index yields a JSON null instead of an error since 0.7.0.
  *
- * @date 2025-02-11
+ * @date 2026-12-25
  * @since 0.5.2
  */
 class ArrayNode : public BinaryOpNode
@@ -560,7 +566,7 @@ class SubSqlNode : public ASTNode
  * on a single operand. It overrides the getValue method to return the boolean
  * negation of the operand's value.
  *
- * @date 2025-02-11
+ * @date 2026-12-25
  * @since 0.5.2
  */
 class NotNode : public LogicalOpCode
@@ -580,7 +586,8 @@ class NotNode : public LogicalOpCode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operand).
-     * @return ParamItem 1 if the operand's value is false, 0 if true.
+     * @return ParamItem a JSON bool: true if the operand's value is false,
+     * false otherwise (an int 1/0 before 0.7.0).
      *
      * @see toBool
      */
@@ -602,9 +609,9 @@ class NotNode : public LogicalOpCode
  *
  * AndNode is a concrete class representing a node that performs an AND
  * operation on two operands. It overrides the getValue method to return the
- * logical AND of the operands' values.
+ * logical AND of the operands' values. Evaluation is short-circuited.
  *
- * @date 2025-02-11
+ * @date 2026-12-25
  * @since 0.5.2
  */
 class AndNode : public LogicalOpCode
@@ -621,13 +628,16 @@ class AndNode : public LogicalOpCode
     /**
      * @brief Gets the value of the node.
      *
-     * This method returns the logical AND of the operands' values.
-     * An empty value, 0, or an empty string are considered false.
-     * All other cases are considered true.
+     * This method returns the logical AND of the operands' values, using
+     * toBool for truthiness. The right operand is not evaluated when the
+     * left one is already false.
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operands).
-     * @return ParamItem 1 if both operands' values are true, 0 otherwise.
+     * @return ParamItem a JSON bool: true if both operands' values are true,
+     * false otherwise (an int 1/0 before 0.7.0).
+     *
+     * @see toBool
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override;
 
@@ -642,9 +652,9 @@ class AndNode : public LogicalOpCode
  *
  * OrNode is a concrete class representing a node that performs an OR operation
  * on two operands. It overrides the getValue method to return the logical OR of
- * the operands' values.
+ * the operands' values. Evaluation is short-circuited.
  *
- * @date 2025-02-11
+ * @date 2026-12-25
  * @since 0.5.2
  */
 class OrNode : public LogicalOpCode
@@ -661,13 +671,16 @@ class OrNode : public LogicalOpCode
     /**
      * @brief Gets the value of the node.
      *
-     * This method returns the logical OR of the operands' values.
-     * An empty value, 0, or an empty string are considered false.
-     * All other cases are considered true.
+     * This method returns the logical OR of the operands' values, using
+     * toBool for truthiness. The right operand is not evaluated when the
+     * left one is already true.
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operands).
-     * @return ParamItem 1 if at least one operand's value is true, 0 otherwise.
+     * @return ParamItem a JSON bool: true if at least one operand's value is
+     * true, false otherwise (an int 1/0 before 0.7.0).
+     *
+     * @see toBool
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override;
 
@@ -684,7 +697,7 @@ class OrNode : public LogicalOpCode
  * comparison between two operands. It overrides the getValue method to return
  * the result of the comparison.
  *
- * @date 2026-08-07
+ * @date 2026-12-25
  * @since 0.5.2
  */
 class EQNode : public BinaryOpNode
@@ -706,7 +719,9 @@ class EQNode : public BinaryOpNode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operands).
-     * @return ParamItem 1 if the operands are equal, 0 otherwise.
+     * @return ParamItem a JSON bool: true if the operands are equal, false
+     * otherwise (an int 1/0 before 0.7.0). Numeric values compare equal across
+     * int/double representations.
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override;
 
@@ -723,7 +738,7 @@ class EQNode : public BinaryOpNode
  * comparison between two operands. It overrides the getValue method to return
  * the result of the comparison.
  *
- * @date 2026-08-07
+ * @date 2026-12-25
  * @since 0.5.2
  */
 class NEQNode : public BinaryOpNode
@@ -745,7 +760,9 @@ class NEQNode : public BinaryOpNode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operands).
-     * @return ParamItem 1 if the operands are not equal, 0 otherwise.
+     * @return ParamItem a JSON bool: true if the operands are not equal, false
+     * otherwise (an int 1/0 before 0.7.0). Numeric values compare equal across
+     * int/double representations.
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override;
 
@@ -762,7 +779,7 @@ class NEQNode : public BinaryOpNode
  * if-statement. It overrides the getValue method to return the value of the
  * if-statement based on the condition.
  *
- * @date 2025-02-11
+ * @date 2026-12-26
  * @since 0.5.2
  */
 class IfStmtNode : public ASTNode
@@ -837,7 +854,7 @@ class IfStmtNode : public ASTNode
  * applies a loop body for each iteration.
  * The class supports collections represented as JSON arrays or objects.
  *
- * @date 2025-02-12
+ * @date 2026-12-26
  * @since 0.6.0
  */
 class ForLoopNode : public ASTNode

@@ -8,8 +8,8 @@
  * class. Users only need to include this single file.
  *
  * @author tanglong3bf
- * @date 2026-12-25
- * @version 0.7.0
+ * @date 2026-12-26
+ * @version 0.7.1
  *
  * This header file contains the declarations for the SqlGenerator library,
  * including the Token, Lexer, Parser, and SqlGenerator classes. The
@@ -34,18 +34,32 @@ namespace tl::sql
  * Inherits from `drogon::Plugin<SqlGenerator>`.
  *
  * @author tanglong3bf
- * @date 2025-02-11
+ * @date 2026-12-26
  * @since 0.0.1
  */
 class SqlGenerator : public drogon::Plugin<SqlGenerator>
 {
   public:
-    /// This method must be called by drogon to initialize and start the
-    /// plugin.. It must be implemented by the user..
+    /**
+     * @brief Initializes the plugin: validates the config, builds every
+     * template AST and links all sub-SQL references.
+     *
+     * This method must be called by drogon to initialize and start the plugin.
+     *
+     * @param config The plugin configuration; must contain an object 'sqls'.
+     * @throws std::runtime_error on invalid config, template syntax errors,
+     * undefined or circular sub-SQL references.
+     *
+     * @date 2026-12-26
+     * @since 0.0.1
+     */
     void initAndStart(const Json::Value &config);
 
     /// This method must be called by drogon to shutdown the plugin..
     /// It must be implemented by the user..
+    ///
+    /// @date 2025-02-11
+    /// @since 0.0.1
     void shutdown()
     {
     }
@@ -53,7 +67,7 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
     /**
      * @brief Only print the tokens of a SQL statement.
      *
-     * @date 2025-02-03
+     * @date 2026-12-25
      * @since 0.5.0
      */
     void printTokens(const std::string &name,
@@ -62,7 +76,7 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
     /**
      * @brief Print the Abstract Syntax Tree (AST) of a SQL statement.
      *
-     * @date 2025-02-11
+     * @date 2026-12-25
      * @since 0.5.2
      */
     void printAST(const std::string &name,
@@ -77,6 +91,9 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
      *
      * @note All parsers are built in initAndStart. This method only reads the
      * cached ASTs and never modifies shared state, so it is thread-safe.
+     *
+     * @date 2026-12-24
+     * @since 0.0.1
      */
     std::string getSql(const std::string &name,
                        const ParamList &params = {}) const;

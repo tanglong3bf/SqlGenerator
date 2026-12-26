@@ -4,8 +4,8 @@
  * the boolean conversion helper.
  *
  * @author tanglong3bf
- * @date 2026-12-25
- * @version 0.7.0
+ * @date 2026-12-26
+ * @version 0.7.1
  */
 #pragma once
 
@@ -22,10 +22,20 @@ namespace tl::sql
  * @brief The single value type of the template engine. Json::Value covers
  * null, boolean, integer, double, string, array and object, so every value
  * has exactly one representation.
+ *
+ * @date 2026-12-25
+ * @since 0.7.0
  */
 using ParamValue = Json::Value;
 
-/// Parameters of a SQL statement, keyed by name.
+/**
+ * @brief Parameters of a SQL statement, keyed by name.
+ *
+ * The value type is ParamValue since 0.7.0 (a variant before).
+ *
+ * @date 2026-12-25
+ * @since 0.0.1
+ */
 using ParamList = std::unordered_map<std::string, ParamValue>;
 
 /**
@@ -34,6 +44,9 @@ using ParamList = std::unordered_map<std::string, ParamValue>;
  * Three-state semantics: std::nullopt means the value (or the parameter it
  * reads) is missing; a JSON null inside means an explicit NULL was given;
  * otherwise it is the value itself.
+ *
+ * @date 2026-12-25
+ * @since 0.5.2
  */
 using ParamItem = std::optional<ParamValue>;
 

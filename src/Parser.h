@@ -4,8 +4,8 @@
  * the AST for SQL statement generation.
  *
  * @author tanglong3bf
- * @date 2026-12-25
- * @version 0.7.0
+ * @date 2026-12-26
+ * @version 0.7.1
  */
 #pragma once
 
@@ -25,7 +25,7 @@ namespace tl::sql
  * @brief Processes tokens to generate the final SQL statement.
  *
  * @author tanglong3bf
- * @date 2025-02-11
+ * @date 2026-12-26
  * @since 0.0.1
  */
 class Parser
@@ -65,6 +65,7 @@ class Parser
     /**
      * @brief Resets the Parser to the beginning of the SQL statement.
      * @date 2025-02-05
+     * @since 0.0.1
      */
     void reset()
     {
@@ -151,12 +152,13 @@ class Parser
      * @brief Generates the final SQL statement from the built AST.
      *
      * This method does not modify the Parser, so one Parser can be rendered
-     * with different parameters concurrently.
+     * with different parameters concurrently. Parameters missing from the
+     * argument are filled from the defaults given at construction.
      *
      * @param params A map of parameter names and their values.
      * @return The final SQL statement with parameters substituted and sub-SQL
      * statements included.
-     * @date 2026-12-24
+     * @date 2026-12-26
      * @since 0.6.6
      */
     std::string render(const ParamList &params) const;
