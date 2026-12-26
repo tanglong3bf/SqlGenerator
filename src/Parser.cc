@@ -4,7 +4,6 @@
  *
  * @author tanglong3bf
  * @date 2026-12-26
- * @version 0.7.1
  */
 #include "Parser.h"
 #include <drogon/utils/Utilities.h>
