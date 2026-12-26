@@ -4,12 +4,13 @@
  * SQL generation and AST printing.
  *
  * @author tanglong3bf
- * @date 2026-12-25
- * @version 0.7.0
+ * @date 2026-12-26
+ * @version 0.7.1
  */
 #include "AstNode.h"
-#include <trantor/utils/Logger.h>
+#include "Parser.h"
 #include <iostream>
+#include <stdexcept>
 
 using namespace ::std;
 using namespace ::tl::sql;
@@ -63,8 +64,11 @@ string ASTNode::generateSql(const ParamList &params) const
         }
         else  // object or array
         {
-            LOG_WARN << "Json::Value(type: " << json.type()
-                     << ") is not supported to be converted to string";
+            throw runtime_error(
+                "Cannot interpolate a JSON " +
+                string(json.isArray() ? "array" : "object") +
+                " into SQL text. Pass a scalar value, or iterate it with "
+                "@for.");
         }
     }
     if (nextSibling_)
@@ -122,12 +126,18 @@ ParamItem ArrayNode::getValue(const ParamList &params) const
             return json[memberName];
         }
     }
-    // An unresolved index behaves like a missing member: null result.
-    return ParamValue();
+    // An unresolved index behaves like a missing member: no value, rendered
+    // as empty text (not the literal "NULL").
+    return nullopt;
 }
 
 ParamItem SubSqlNode::getValue(const ParamList &params) const
 {
+    if (!linked_)
+    {
+        throw logic_error("Sub-SQL '" + name_ +
+                          "' was not linked before rendering.");
+    }
     ParamList subParams;
     for (const auto &param : params_)
     {
@@ -137,29 +147,63 @@ ParamItem SubSqlNode::getValue(const ParamList &params) const
             subParams.emplace(param.first, *paramValue);
         }
     }
-    return ParamValue(subSqlGetter_(name_, subParams));
+    return ParamValue(linked_->render(subParams));
+}
+
+void ASTNode::linkSubSql(const SubSqlResolver &resolve)
+{
+    if (nextSibling_)
+    {
+        nextSibling_->linkSubSql(resolve);
+    }
+}
+
+void SubSqlNode::linkSubSql(const SubSqlResolver &resolve)
+{
+    linked_ = resolve(name_);
+    for (const auto &param : params_)
+    {
+        param.second->linkSubSql(resolve);
+    }
+    ASTNode::linkSubSql(resolve);
+}
+
+void IfStmtNode::linkSubSql(const SubSqlResolver &resolve)
+{
+    ifStmt_->linkSubSql(resolve);
+    for (const auto &elif : elIfStmts_)
+    {
+        elif.second->linkSubSql(resolve);
+    }
+    if (elseStmt_)
+    {
+        elseStmt_->linkSubSql(resolve);
+    }
+    ASTNode::linkSubSql(resolve);
+}
+
+void ForLoopNode::linkSubSql(const SubSqlResolver &resolve)
+{
+    loopBody_->linkSubSql(resolve);
+    ASTNode::linkSubSql(resolve);
 }
 
 ParamItem AndNode::getValue(const ParamList &params) const
 {
-    auto leftValue = left_->getValue(params);
-    auto rightValue = right_->getValue(params);
-    if (!toBool(leftValue))
+    if (!toBool(left_->getValue(params)))
     {
         return ParamValue(false);
     }
-    return ParamValue(toBool(rightValue));
+    return ParamValue(toBool(right_->getValue(params)));
 }
 
 ParamItem OrNode::getValue(const ParamList &params) const
 {
-    auto leftValue = left_->getValue(params);
-    auto rightValue = right_->getValue(params);
-    if (toBool(leftValue))
+    if (toBool(left_->getValue(params)))
     {
         return ParamValue(true);
     }
-    return ParamValue(toBool(rightValue));
+    return ParamValue(toBool(right_->getValue(params)));
 }
 
 inline bool isNullSemantic(const ParamItem &opt)

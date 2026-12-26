@@ -4,8 +4,8 @@
  * used by the SQL generator.
  *
  * @author tanglong3bf
- * @date 2026-12-25
- * @version 0.7.0
+ * @date 2026-12-26
+ * @version 0.7.1
  */
 #pragma once
 
@@ -19,6 +19,12 @@
 namespace tl::sql
 {
 
+class Parser;
+
+/// Resolves a sub-SQL name to the linked Parser of the target template.
+/// Throws std::runtime_error if the name cannot be resolved.
+using SubSqlResolver = std::function<const Parser *(const std::string &)>;
+
 /**
  * @class ASTNode
  *
@@ -29,7 +35,7 @@ namespace tl::sql
  * generating SQL. The class also defines an interface for getting the value of
  * the node and printing it.
  *
- * @date 2026-08-08
+ * @date 2026-12-26
  * @since 0.5.2
  */
 class ASTNode
@@ -47,6 +53,8 @@ class ASTNode
      * traversal of siblings.
      *
      * @param nextSibling A shared pointer to the next sibling ASTNode.
+     *
+     * @since 0.0.1
      */
     void setNextSibling(std::shared_ptr<ASTNode> nextSibling)
     {
@@ -61,6 +69,11 @@ class ASTNode
      *
      * @param params A list of parameters to be used in SQL generation.
      * @return std::string The generated SQL string.
+     * @throws std::runtime_error if a JSON object or array is interpolated
+     *         into the SQL text.
+     *
+     * @date 2026-12-26
+     * @since 0.0.1
      */
     std::string generateSql(const ParamList &params = {}) const;
 
@@ -71,8 +84,24 @@ class ASTNode
      *
      * @param params A list of parameters that may affect the node's value.
      * @return ParamItem The value of the node.
+     *
+     * @since 0.0.1
      */
     virtual ParamItem getValue(const ParamList &params = {}) const = 0;
+
+    /**
+     * @brief Links sub-SQL references in this node subtree to their Parsers.
+     *
+     * The default implementation only walks the sibling chain. Nodes that own
+     * statement subtrees (if/for/sub-SQL parameters) override this to recurse
+     * into them. Must be called once after the whole template table exists.
+     *
+     * @param resolve Maps a sub-SQL name to the target Parser.
+     *
+     * @date 2026-12-26
+     * @since 0.7.1
+     */
+    virtual void linkSubSql(const SubSqlResolver &resolve);
 
     /**
      * @brief Print the current node and its sibling nodes
@@ -429,8 +458,9 @@ class MemberNode : public BinaryOpNode
  *
  * ArrayNode is a concrete class representing a node that accesses an element of
  * an array. It overrides the getValue method to retrieve the element's value.
+ * An unresolved index yields a JSON null instead of an error since 0.7.0.
  *
- * @date 2025-02-11
+ * @date 2026-12-25
  * @since 0.5.2
  */
 class ArrayNode : public BinaryOpNode
@@ -468,21 +498,19 @@ class ArrayNode : public BinaryOpNode
  * @brief Represents a sub-SQL node in the AST.
  *
  * SubSqlNode is a concrete class representing a node that contains a sub-SQL
- * query. It overrides the getValue method to retrieve the sub-SQL query as a
- * string.
+ * query. The target template is resolved by name only once, during the
+ * linkSubSql pass of SqlGenerator::buildParsers, and rendered directly through
+ * the linked Parser afterwards.
  *
- * @date 2025-02-11
+ * @date 2026-12-26
  * @since 0.5.2
  */
 class SubSqlNode : public ASTNode
 {
   public:
-    SubSqlNode(
-        const std::string &name,
-        const std::function<std::string(const std::string &, const ParamList &)>
-            &subSqlGetter,
-        const std::unordered_map<std::string, ASTNodePtr> &params = {})
-        : ASTNode(), name_(name), subSqlGetter_(subSqlGetter), params_(params)
+    SubSqlNode(const std::string &name,
+               const std::unordered_map<std::string, ASTNodePtr> &params = {})
+        : ASTNode(), name_(name), params_(params)
     {
     }
 
@@ -492,14 +520,27 @@ class SubSqlNode : public ASTNode
     /**
      * @brief Gets the value of the node.
      *
-     * This method retrieves the sub-SQL query as a string using the provided
-     * sub-SQL getter function and parameters.
+     * This method renders the linked sub-SQL template with the evaluated
+     * parameters.
      *
      * @param params A list of parameters (used to resolve variable values in
      * the sub-SQL query).
      * @return ParamItem The sub-SQL query as a string.
+     * @throws std::logic_error if the node was not linked before rendering.
+     *
+     * @date 2026-12-26
+     * @since 0.5.2
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override;
+
+    /**
+     * @brief Binds this node (and nested sub-SQL parameters) to target
+     * Parsers.
+     *
+     * @date 2026-12-26
+     * @since 0.7.1
+     */
+    virtual void linkSubSql(const SubSqlResolver &resolve) override;
 
     virtual void printInner(std::vector<int> indentFlags) const override;
 
@@ -510,10 +551,9 @@ class SubSqlNode : public ASTNode
 
   private:
     std::string name_;  ///< The name of the sub-SQL query.
-    std::function<std::string(const std::string &, const ParamList &)>
-        subSqlGetter_;  ///< This function takes the name of the sub-SQL query
-                        ///< and a list of parameters, and returns the sub-SQL
-                        ///< query as a string.
+    const Parser
+        *linked_{nullptr};  ///< The linked Parser of the target template, set
+                            ///< once by linkSubSql; nullptr until then.
     std::unordered_map<std::string, ASTNodePtr>
         params_;  ///< Map of parameter names and their corresponding ASTNodePtr
                   ///< values.
@@ -526,7 +566,7 @@ class SubSqlNode : public ASTNode
  * on a single operand. It overrides the getValue method to return the boolean
  * negation of the operand's value.
  *
- * @date 2025-02-11
+ * @date 2026-12-25
  * @since 0.5.2
  */
 class NotNode : public LogicalOpCode
@@ -546,7 +586,8 @@ class NotNode : public LogicalOpCode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operand).
-     * @return ParamItem 1 if the operand's value is false, 0 if true.
+     * @return ParamItem a JSON bool: true if the operand's value is false,
+     * false otherwise (an int 1/0 before 0.7.0).
      *
      * @see toBool
      */
@@ -568,9 +609,9 @@ class NotNode : public LogicalOpCode
  *
  * AndNode is a concrete class representing a node that performs an AND
  * operation on two operands. It overrides the getValue method to return the
- * logical AND of the operands' values.
+ * logical AND of the operands' values. Evaluation is short-circuited.
  *
- * @date 2025-02-11
+ * @date 2026-12-25
  * @since 0.5.2
  */
 class AndNode : public LogicalOpCode
@@ -587,13 +628,16 @@ class AndNode : public LogicalOpCode
     /**
      * @brief Gets the value of the node.
      *
-     * This method returns the logical AND of the operands' values.
-     * An empty value, 0, or an empty string are considered false.
-     * All other cases are considered true.
+     * This method returns the logical AND of the operands' values, using
+     * toBool for truthiness. The right operand is not evaluated when the
+     * left one is already false.
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operands).
-     * @return ParamItem 1 if both operands' values are true, 0 otherwise.
+     * @return ParamItem a JSON bool: true if both operands' values are true,
+     * false otherwise (an int 1/0 before 0.7.0).
+     *
+     * @see toBool
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override;
 
@@ -608,9 +652,9 @@ class AndNode : public LogicalOpCode
  *
  * OrNode is a concrete class representing a node that performs an OR operation
  * on two operands. It overrides the getValue method to return the logical OR of
- * the operands' values.
+ * the operands' values. Evaluation is short-circuited.
  *
- * @date 2025-02-11
+ * @date 2026-12-25
  * @since 0.5.2
  */
 class OrNode : public LogicalOpCode
@@ -627,13 +671,16 @@ class OrNode : public LogicalOpCode
     /**
      * @brief Gets the value of the node.
      *
-     * This method returns the logical OR of the operands' values.
-     * An empty value, 0, or an empty string are considered false.
-     * All other cases are considered true.
+     * This method returns the logical OR of the operands' values, using
+     * toBool for truthiness. The right operand is not evaluated when the
+     * left one is already true.
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operands).
-     * @return ParamItem 1 if at least one operand's value is true, 0 otherwise.
+     * @return ParamItem a JSON bool: true if at least one operand's value is
+     * true, false otherwise (an int 1/0 before 0.7.0).
+     *
+     * @see toBool
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override;
 
@@ -650,7 +697,7 @@ class OrNode : public LogicalOpCode
  * comparison between two operands. It overrides the getValue method to return
  * the result of the comparison.
  *
- * @date 2026-08-07
+ * @date 2026-12-25
  * @since 0.5.2
  */
 class EQNode : public BinaryOpNode
@@ -672,7 +719,9 @@ class EQNode : public BinaryOpNode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operands).
-     * @return ParamItem 1 if the operands are equal, 0 otherwise.
+     * @return ParamItem a JSON bool: true if the operands are equal, false
+     * otherwise (an int 1/0 before 0.7.0). Numeric values compare equal across
+     * int/double representations.
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override;
 
@@ -689,7 +738,7 @@ class EQNode : public BinaryOpNode
  * comparison between two operands. It overrides the getValue method to return
  * the result of the comparison.
  *
- * @date 2026-08-07
+ * @date 2026-12-25
  * @since 0.5.2
  */
 class NEQNode : public BinaryOpNode
@@ -711,7 +760,9 @@ class NEQNode : public BinaryOpNode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operands).
-     * @return ParamItem 1 if the operands are not equal, 0 otherwise.
+     * @return ParamItem a JSON bool: true if the operands are not equal, false
+     * otherwise (an int 1/0 before 0.7.0). Numeric values compare equal across
+     * int/double representations.
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override;
 
@@ -728,7 +779,7 @@ class NEQNode : public BinaryOpNode
  * if-statement. It overrides the getValue method to return the value of the
  * if-statement based on the condition.
  *
- * @date 2025-02-11
+ * @date 2026-12-26
  * @since 0.5.2
  */
 class IfStmtNode : public ASTNode
@@ -758,6 +809,8 @@ class IfStmtNode : public ASTNode
      * on the condition.
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override;
+
+    virtual void linkSubSql(const SubSqlResolver &resolve) override;
 
     virtual void printInner(std::vector<int> indentFlags) const override;
 
@@ -801,7 +854,7 @@ class IfStmtNode : public ASTNode
  * applies a loop body for each iteration.
  * The class supports collections represented as JSON arrays or objects.
  *
- * @date 2025-02-12
+ * @date 2026-12-26
  * @since 0.6.0
  */
 class ForLoopNode : public ASTNode
@@ -835,6 +888,8 @@ class ForLoopNode : public ASTNode
      * @return A ParamItem containing the generated SQL string for the loop.
      */
     virtual ParamItem getValue(const ParamList &params = {}) const override;
+
+    virtual void linkSubSql(const SubSqlResolver &resolve) override;
 
     virtual void printInner(std::vector<int> indentFlags) const override;
 

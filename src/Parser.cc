@@ -3,8 +3,8 @@
  * @brief Implementation of the Parser class.
  *
  * @author tanglong3bf
- * @date 2026-12-25
- * @version 0.7.0
+ * @date 2026-12-26
+ * @version 0.7.1
  */
 #include "Parser.h"
 #include <drogon/utils/Utilities.h>
@@ -102,6 +102,15 @@ void Parser::printAST()
     root_->print(indentFlags, true);
 }
 
+// Describes a token for error messages: its value when it has one, else its
+// type name.
+static string describeToken(const Token &token)
+{
+    return token.value().empty()
+               ? to_string(token.type())
+               : "'" + token.value() + "' (" + to_string(token.type()) + ")";
+}
+
 void Parser::build()
 {
     if (root_)
@@ -112,13 +121,24 @@ void Parser::build()
     root_ = sql();
     if (!lexer_.done())
     {
-        throw runtime_error("Invalid expression.");
+        throw runtime_error("Invalid expression. Unexpected trailing token " +
+                            describeToken(ahead_[0]) + " near position " +
+                            std::to_string(lexer_.position()) + ".");
     }
 }
 
 string Parser::render(const ParamList &params) const
 {
-    return root_->generateSql(params);
+    if (defaults_.empty())
+    {
+        return root_->generateSql(params);
+    }
+    ParamList merged = params;
+    for (const auto &def : defaults_)
+    {
+        merged.emplace(def.first, def.second);
+    }
+    return root_->generateSql(merged);
 }
 
 // sql ::= [NormalText] {(sub_sql|print_expr|if_stmt|for_loop) [NormalText]}
@@ -221,7 +241,8 @@ ASTNodePtr Parser::expr()
         return variableNode;
     }
     throw runtime_error("Invalid expression. Unexpected token: " +
-                        to_string(ahead_[0].type()));
+                        describeToken(ahead_[0]) + " near position " +
+                        std::to_string(lexer_.position()) + ".");
 }
 
 // param_suffix ::= "[" expr "]" | "." Identifier
@@ -255,7 +276,8 @@ ASTNodePtr Parser::subSql()
         params = paramList();
     }
     match(RParen);
-    return make_shared<SubSqlNode>(subSqlName, subSqlGetter_, params);
+    subSqlRefs_.insert(subSqlName);
+    return make_shared<SubSqlNode>(subSqlName, params);
 }
 
 // param_list ::= param_item { "," param_item }

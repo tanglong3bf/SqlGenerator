@@ -4,8 +4,8 @@
  * template into tokens.
  *
  * @author tanglong3bf
- * @date 2026-12-25
- * @version 0.7.0
+ * @date 2026-12-26
+ * @version 0.7.1
  */
 #pragma once
 
@@ -21,7 +21,7 @@ namespace tl::sql
  * @brief Breaks down the SQL statement into tokens.
  *
  * @author tanglong3bf
- * @date 2025-02-05
+ * @date 2026-12-25
  * @since 0.0.1
  */
 class Lexer
@@ -31,6 +31,8 @@ class Lexer
      * @brief Constructor for Lexer.
      * Initializes the Lexer with the given SQL statement.
      * @param sql The SQL statement to be tokenized.
+     *
+     * @since 0.0.1
      */
     Lexer(const std::string &sql) : sql_(sql), pos_(0), parenDepth_(0)
     {
@@ -39,6 +41,7 @@ class Lexer
     /**
      * @brief Resets the Lexer to the beginning of the SQL statement.
      * @date 2026-12-25
+     * @since 0.0.1
      */
     void reset()
     {
@@ -71,6 +74,7 @@ class Lexer
      *
      * @return The next token.
      * @date 2026-12-25
+     * @since 0.0.1
      */
     Token next();
 
@@ -79,6 +83,7 @@ class Lexer
      * @return True if the end of the SQL statement has been reached, false
      * otherwise.
      * @date 2026-12-25
+     * @since 0.0.1
      */
     bool done()
     {

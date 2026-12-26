@@ -4,8 +4,8 @@
  * the AST for SQL statement generation.
  *
  * @author tanglong3bf
- * @date 2026-12-25
- * @version 0.7.0
+ * @date 2026-12-26
+ * @version 0.7.1
  */
 #pragma once
 
@@ -13,7 +13,7 @@
 #include "Lexer.h"
 #include "Param.h"
 #include <deque>
-#include <functional>
+#include <set>
 #include <string>
 #include <unordered_map>
 
@@ -25,7 +25,7 @@ namespace tl::sql
  * @brief Processes tokens to generate the final SQL statement.
  *
  * @author tanglong3bf
- * @date 2025-02-11
+ * @date 2026-12-26
  * @since 0.0.1
  */
 class Parser
@@ -35,8 +35,14 @@ class Parser
      * @brief Constructor for Parser.
      * Initializes the Parser with the given SQL statement.
      * @param sql The SQL statement to be parsed.
+     * @param defaults Default parameter values applied at render time when the
+     * caller does not provide them (added in 0.7.1).
+     *
+     * @date 2026-12-26
+     * @since 0.0.1
      */
-    Parser(const std::string &sql) : lexer_(sql)
+    Parser(const std::string &sql, const ParamList &defaults = {})
+        : lexer_(sql), defaults_(defaults)
     {
         reset();
     }
@@ -59,6 +65,7 @@ class Parser
     /**
      * @brief Resets the Parser to the beginning of the SQL statement.
      * @date 2025-02-05
+     * @since 0.0.1
      */
     void reset()
     {
@@ -69,15 +76,33 @@ class Parser
     }
 
     /**
-     * @brief Sets the function to retrieve sub-SQL statements.
-     * @param subSqlGetter A function that takes the name of a sub-SQL statement
-     * and a map of parameters, and returns the sub-SQL statement.
+     * @brief Links every sub-SQL reference in the built AST to its Parser.
+     *
+     * Must be called after build() and after the whole template table exists,
+     * so that forward references resolve too.
+     *
+     * @param resolve Maps a sub-SQL name to the target Parser.
+     *
+     * @date 2026-12-26
+     * @since 0.7.1
      */
-    void setSubSqlGetter(
-        const std::function<std::string(const std::string &, const ParamList &)>
-            &subSqlGetter)
+    void linkSubSql(const SubSqlResolver &resolve)
     {
-        this->subSqlGetter_ = subSqlGetter;
+        if (root_)
+        {
+            root_->linkSubSql(resolve);
+        }
+    }
+
+    /**
+     * @brief Returns the set of sub-SQL names referenced by this template.
+     *
+     * @date 2026-12-26
+     * @since 0.7.1
+     */
+    const std::set<std::string> &subSqlRefs() const
+    {
+        return subSqlRefs_;
     }
 
     // clang-format off
@@ -127,12 +152,13 @@ class Parser
      * @brief Generates the final SQL statement from the built AST.
      *
      * This method does not modify the Parser, so one Parser can be rendered
-     * with different parameters concurrently.
+     * with different parameters concurrently. Parameters missing from the
+     * argument are filled from the defaults given at construction.
      *
      * @param params A map of parameter names and their values.
      * @return The final SQL statement with parameters substituted and sub-SQL
      * statements included.
-     * @date 2026-12-24
+     * @date 2026-12-26
      * @since 0.6.6
      */
     std::string render(const ParamList &params) const;
@@ -175,12 +201,13 @@ class Parser
     void nextToken();
 
   private:
-    std::function<std::string(const std::string &,
-                              const ParamList &)>
-        subSqlGetter_;         ///< Function to retrieve sub-SQL statements.
     Lexer lexer_;              ///< Lexer used to tokenize the SQL statement.
     std::deque<Token> ahead_;  ///< The next token to be processed.
-    ASTNodePtr root_;  ///< The root node of the AST, built once by build().
+    ASTNodePtr root_;     ///< The root node of the AST, built once by build().
+    ParamList defaults_;  ///< Default parameter values merged in render().
+    std::set<std::string>
+        subSqlRefs_;  ///< Sub-SQL names referenced by the template, collected
+                      ///< during build() for the linking pass.
 };
 
 }  // namespace tl::sql

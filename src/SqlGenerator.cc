@@ -3,15 +3,18 @@
  * @brief Implementation file for the SqlGenerator plugin class.
  *
  * @author tanglong3bf
- * @date 2026-12-25
- * @version 0.7.0
+ * @date 2026-12-26
+ * @version 0.7.1
  *
  * This implementation file contains the definitions of the SqlGenerator plugin
  * class. The SqlGenerator class allows for flexible and modular SQL statement
  * generation by supporting parameter substitution and sub-SQL inclusion.
  */
 #include "SqlGenerator.h"
+#include <algorithm>
+#include <functional>
 #include <stdexcept>
+#include <vector>
 
 using namespace ::std;
 using namespace ::tl::sql;
@@ -77,26 +80,8 @@ string SqlGenerator::getMainSql(const string &name, const ParamList &params) con
 
 string SqlGenerator::getSubSql(const string &name,
                                const string &subSqlName,
-                               ParamList params) const
+                               const ParamList &params) const
 {
-    const auto &item = sqls_[name];
-    if (item.isObject() && item.isMember(subSqlName))
-    {
-        const auto &subSqlJson = item[subSqlName];
-        if (subSqlJson.isObject() && subSqlJson.isMember("params") &&
-            subSqlJson["params"].isObject())
-        {
-            const auto &paramsJson = subSqlJson["params"];
-            for (const auto &paramName : paramsJson.getMemberNames())
-            {
-                if (params.find(paramName) == params.end())
-                {
-                    params.emplace(paramName, paramsJson[paramName]);
-                }
-            }
-        }
-    }
-
     requireParser(name, subSqlName);
     return parsers_.at(name).at(subSqlName).render(params);
 }
@@ -116,21 +101,21 @@ void SqlGenerator::buildParsers()
         auto &nameParsers = parsers_[name];
         if (item.isString())
         {
-            nameParsers.emplace("main", Parser(item.asString()));
-            nameParsers.at("main").setSubSqlGetter(
-                [name](const string &subSqlName,
-                       const ParamList &) -> string {
-                    throw runtime_error("SQL '" + name +
-                                        "' is a plain string template and "
-                                        "has no sub-SQL '" +
-                                        subSqlName + "'.");
-                });
+            try
+            {
+                nameParsers.emplace("main", Parser(item.asString()));
+            }
+            catch (const exception &e)
+            {
+                throw runtime_error("SQL '" + name + ".main': " + e.what());
+            }
         }
         else if (item.isObject())
         {
             for (const auto &subSqlName : item.getMemberNames())
             {
                 string sql;
+                ParamList defaults;
                 const auto &subSqlJson = item[subSqlName];
                 if (subSqlJson.isString())
                 {
@@ -140,6 +125,15 @@ void SqlGenerator::buildParsers()
                          subSqlJson["sql"].isString())
                 {
                     sql = subSqlJson["sql"].asString();
+                    if (subSqlJson.isMember("params") &&
+                        subSqlJson["params"].isObject())
+                    {
+                        const auto &paramsJson = subSqlJson["params"];
+                        for (const auto &paramName : paramsJson.getMemberNames())
+                        {
+                            defaults.emplace(paramName, paramsJson[paramName]);
+                        }
+                    }
                 }
                 else
                 {
@@ -148,12 +142,15 @@ void SqlGenerator::buildParsers()
                         "' must be a string or an object with a string "
                         "'sql' member.");
                 }
-                nameParsers.emplace(subSqlName, Parser(sql));
-                nameParsers.at(subSqlName).setSubSqlGetter(
-                    [this, name](const string &subSqlName,
-                                 const ParamList &params) {
-                        return getSubSql(name, subSqlName, params);
-                    });
+                try
+                {
+                    nameParsers.emplace(subSqlName, Parser(sql, defaults));
+                }
+                catch (const exception &e)
+                {
+                    throw runtime_error("SQL '" + name + "." + subSqlName +
+                                        "': " + e.what());
+                }
             }
         }
         else
@@ -162,11 +159,85 @@ void SqlGenerator::buildParsers()
                                 "' must be a string or an object of sub-SQL "
                                 "statements.");
         }
-        // The sub-SQL getter must be set before building, because SubSqlNode
-        // captures it while parsing.
         for (auto &pair : nameParsers)
         {
-            pair.second.build();
+            try
+            {
+                pair.second.build();
+            }
+            catch (const exception &e)
+            {
+                throw runtime_error("SQL '" + name + "." + pair.first +
+                                    "': " + e.what());
+            }
+        }
+    }
+    linkParsers();
+}
+
+void SqlGenerator::linkParsers()
+{
+    for (auto &entry : parsers_)
+    {
+        const auto &name = entry.first;
+        auto &nameParsers = entry.second;
+        for (const auto &sub : nameParsers)
+        {
+            for (const auto &ref : sub.second.subSqlRefs())
+            {
+                if (nameParsers.find(ref) == nameParsers.end())
+                {
+                    throw runtime_error("SQL '" + name + "." + sub.first +
+                                        "' references undefined sub-SQL '" +
+                                        ref + "'.");
+                }
+            }
+        }
+        // Depth-first search over the reference graph (0: unvisited,
+        // 1: on the current path, 2: finished) to reject circular references
+        // that would otherwise recurse infinitely at render time.
+        unordered_map<string, int> state;
+        vector<string> path;
+        function<void(const string &)> detectCycle = [&](const string &sub)
+        {
+            state[sub] = 1;
+            path.push_back(sub);
+            for (const auto &ref : nameParsers.at(sub).subSqlRefs())
+            {
+                if (state[ref] == 1)
+                {
+                    string cycle;
+                    for (auto it = find(path.begin(), path.end(), ref);
+                         it != path.end();
+                         ++it)
+                    {
+                        cycle += (cycle.empty() ? "" : " -> ") + *it;
+                    }
+                    throw runtime_error("Circular sub-SQL reference in '" +
+                                        name + "." + sub + "': " + cycle +
+                                        " -> " + ref + ".");
+                }
+                if (state[ref] == 0)
+                {
+                    detectCycle(ref);
+                }
+            }
+            path.pop_back();
+            state[sub] = 2;
+        };
+        for (const auto &sub : nameParsers)
+        {
+            if (state[sub.first] == 0)
+            {
+                detectCycle(sub.first);
+            }
+        }
+        for (auto &sub : nameParsers)
+        {
+            sub.second.linkSubSql(
+                [&nameParsers](const string &ref) -> const Parser * {
+                    return &nameParsers.at(ref);
+                });
         }
     }
 }
