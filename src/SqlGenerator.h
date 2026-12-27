@@ -4,12 +4,12 @@
  * for generating SQL statements dynamically.
  *
  * This header is the umbrella header of the library. It includes all module
- * headers (Token, Lexer, Param, AstNode, Parser) and declares the plugin
- * class. Users only need to include this single file.
+ * headers (Token, Lexer, Param, AstNode, Parser, PreparedExec) and declares
+ * the plugin class. Users only need to include this single file.
  *
  * @author tanglong3bf
  * @date 2026-12-27
- * @version 0.8.0
+ * @version 0.8.1
  *
  * This header file contains the declarations for the SqlGenerator library,
  * including the Token, Lexer, Parser, and SqlGenerator classes. The
@@ -22,6 +22,7 @@
 #include "Lexer.h"
 #include "Param.h"
 #include "Parser.h"
+#include "PreparedExec.h"
 #include "Token.h"
 #include <drogon/plugins/Plugin.h>
 
