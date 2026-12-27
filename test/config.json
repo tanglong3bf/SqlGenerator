@@ -39,6 +39,16 @@
     "for_nested": "@for((row, ri) in rows, separator='|')@for((v, ci) in row, separator=',')${ri}${ci}:${v}@endfor@endfor",
     "for_error": "@for(v in n)${v}@endfor",
     "render_error": "obj=${o} arr=${a}",
+    "bind": "SELECT * FROM users WHERE id = #{id} AND name = #{name}",
+    "bind_mix": "LIMIT ${n} OFFSET #{o}",
+    "bind_for": "@for(v in xs, separator=',')#{v}@endfor",
+    "bind_if": "@if(f)#{a}@else #{b}@endif",
+    "bind_null": "[#{miss}]",
+    "bind_typed": "#{h:int16}|#{i:int}|#{b:int64}|#{d:double}|#{f:bool}|#{s:string}",
+    "bind_sub": {
+      "main": "SELECT @inner(x=v)",
+      "inner": "a=#{x}"
+    },
     "menu": {
       "main": "WITH RECURSIVE menu_tree AS (@recursive_query(id=menu_id)) SELECT * FROM menu_tree",
       "recursive_query": {

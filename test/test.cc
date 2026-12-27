@@ -7,11 +7,14 @@
  * Exits non-zero when any check fails.
  */
 #include <json/json.h>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <variant>
 
 #include "../src/SqlGenerator.h"
 
@@ -53,12 +56,79 @@ static void expectSql(const SqlGenerator &gen,
 {
     try
     {
-        const auto sql = gen.getSql(name, params);
-        report(sql == expected, label, sql == expected ? "" : sql);
+        const auto prepared = gen.getSql(name, params);
+        report(prepared.sql == expected && prepared.values.empty(),
+               label,
+               prepared.sql == expected ? "unexpected bound values"
+                                        : prepared.sql);
     }
     catch (const exception &e)
     {
         report(false, label, string("threw: ") + e.what());
+    }
+}
+
+// Expects getSql to produce the given placeholder SQL and values.
+static void expectPrepared(const SqlGenerator &gen,
+                           const string &label,
+                           const string &name,
+                           const ParamList &params,
+                           const string &expectedSql,
+                           const vector<SqlValue> &expectedValues)
+{
+    try
+    {
+        const auto prepared = gen.getSql(name, params);
+        const bool ok = prepared.sql == expectedSql &&
+                        prepared.values == expectedValues;
+        string detail;
+        if (!ok)
+        {
+            Json::Value got;
+            got["sql"] = prepared.sql;
+            for (const auto &v : prepared.values)
+            {
+                std::visit(
+                    [&got](const auto &scalar)
+                    {
+                        using T = std::decay_t<decltype(scalar)>;
+                        if constexpr (std::is_same_v<T, std::nullptr_t>)
+                        {
+                            got["values"].append(Json::nullValue);
+                        }
+                        else
+                        {
+                            got["values"].append(Json::Value(scalar));
+                        }
+                    },
+                    v);
+            }
+            detail = Json::writeString(Json::StreamWriterBuilder(), got);
+        }
+        report(ok, label, detail);
+    }
+    catch (const exception &e)
+    {
+        report(false, label, string("threw: ") + e.what());
+    }
+}
+
+// Expects getSql to throw, with a message containing whatSubstring.
+static void expectPreparedThrows(const SqlGenerator &gen,
+                                 const string &label,
+                                 const string &name,
+                                 const ParamList &params,
+                                 const string &whatSubstring)
+{
+    try
+    {
+        gen.getSql(name, params);
+        report(false, label, "no throw");
+    }
+    catch (const exception &e)
+    {
+        const bool ok = string(e.what()).find(whatSubstring) != string::npos;
+        report(ok, label, ok ? "" : string("message: ") + e.what());
     }
 }
 
@@ -311,6 +381,93 @@ int main()
               "menu m INNER JOIN menu_tree mt ON m.parent_id = mt.id) "
               "SELECT * FROM menu_tree");
 
+    cout << "== #{} binding ==\n";
+    // gen has no 'dialect' in its config, so it defaults to pgsql.
+    Json::Value mysqlConfig = config;
+    mysqlConfig["dialect"] = "mysql";
+    SqlGenerator mysqlGen;
+    mysqlGen.initAndStart(mysqlConfig);
+    expectPrepared(mysqlGen, "mysql placeholders", "bind",
+                   {{"id", Json::Value(7)}, {"name", Json::Value("bob")}},
+                   "SELECT * FROM users WHERE id = ? AND name = ?",
+                   {int64_t{7}, std::string("bob")});
+    expectPrepared(gen, "pgsql numbered placeholders", "bind",
+                   {{"id", Json::Value(7)}, {"name", Json::Value("bob")}},
+                   "SELECT * FROM users WHERE id = $1 AND name = $2",
+                   {int64_t{7}, std::string("bob")});
+    expectPrepared(mysqlGen, "dollar interpolation stays inline", "bind_mix",
+                   {{"n", Json::Value(10)}, {"o", Json::Value(20)}},
+                   "LIMIT 10 OFFSET ?", {int64_t{20}});
+    expectPrepared(mysqlGen, "binding inside loop", "bind_for", {{"xs", nums}},
+                   "?,?", {int64_t{1}, int64_t{2}});
+    expectPrepared(gen, "binding inside loop (pgsql)", "bind_for",
+                   {{"xs", nums}}, "$1,$2", {int64_t{1}, int64_t{2}});
+    expectPrepared(mysqlGen, "binding in if branch", "bind_if",
+                   {{"f", Json::Value(1)}, {"a", Json::Value("x")}},
+                   "?", {std::string("x")});
+    expectPrepared(mysqlGen, "binding in else branch", "bind_if",
+                   {{"f", Json::Value(0)}, {"b", Json::Value("y")}},
+                   " ?", {std::string("y")});
+    expectPrepared(mysqlGen, "missing param binds null", "bind_null", {},
+                   "[?]", {nullptr});
+    expectPrepared(mysqlGen, "binding inside sub-SQL", "bind_sub",
+                   {{"v", Json::Value(9)}}, "SELECT a=?", {int64_t{9}});
+    expectPrepared(gen, "annotated bind types", "bind_typed",
+                   {{"h", Json::Value(3)},
+                    {"i", Json::Value(7)},
+                    {"b", Json::Value(Json::Int64(5000000000LL))},
+                    {"d", Json::Value(1)},
+                    {"f", Json::Value(true)},
+                    {"s", Json::Value("x")}},
+                   "$1|$2|$3|$4|$5|$6",
+                   {int16_t{3},
+                    int32_t{7},
+                    int64_t{5000000000LL},
+                    double{1.0},
+                    true,
+                    std::string("x")});
+    expectPrepared(gen, "annotated null stays null", "bind_typed",
+                   {{"h", Json::Value(3)},
+                    {"i", Json::Value()},
+                    {"b", Json::Value(Json::Int64(5000000000LL))},
+                    {"d", Json::Value(1)},
+                    {"f", Json::Value(true)},
+                    {"s", Json::Value("x")}},
+                   "$1|$2|$3|$4|$5|$6",
+                   {int16_t{3},
+                    nullptr,
+                    int64_t{5000000000LL},
+                    double{1.0},
+                    true,
+                    std::string("x")});
+    expectPreparedThrows(gen, "int annotation rejects non-numeric",
+                         "bind_typed",
+                         {{"h", Json::Value(3)},
+                          {"i", Json::Value("abc")},
+                          {"b", Json::Value(1)},
+                          {"d", Json::Value(1)},
+                          {"f", Json::Value(true)},
+                          {"s", Json::Value("x")}},
+                         "not convertible");
+    expectPreparedThrows(gen, "int16 range enforced", "bind_typed",
+                         {{"h", Json::Value(40000)},
+                          {"i", Json::Value(1)},
+                          {"b", Json::Value(1)},
+                          {"d", Json::Value(1)},
+                          {"f", Json::Value(true)},
+                          {"s", Json::Value("x")}},
+                         "out of range for #{...:int16}");
+    expectInitThrows("unknown bind type rejected at startup",
+                     R"({"sqls":{"x":"#{a:foo}"}})",
+                     "Unknown bind type 'foo'");
+    expectPreparedThrows(gen, "object binding rejected", "bind",
+                         {{"id", user["profile"]},
+                          {"name", Json::Value("bob")}},
+                         "Cannot bind a JSON object");
+    expectPreparedThrows(gen, "array binding rejected", "bind",
+                         {{"id", Json::Value(1)}, {"name", user["tags"]}},
+                         "Cannot bind a JSON array");
+
     cout << "== runtime errors ==\n";
     expectSqlThrows(gen,
                     "unknown SQL name",
@@ -342,6 +499,12 @@ int main()
     expectInitThrows("sqls must be an object",
                      R"json({"sqls": 5})json",
                      "'sqls' must be an object");
+    expectInitThrows("dialect must be a string",
+                     R"json({"dialect": 5, "sqls": {}})json",
+                     "'dialect' must be a string");
+    expectInitThrows("unknown dialect rejected",
+                     R"json({"dialect": "oracle", "sqls": {}})json",
+                     "unknown dialect 'oracle'");
     expectInitThrows("SQL item must be string or object",
                      R"json({"sqls": {"a": 5}})json",
                      "SQL 'a' must be a string or an object");

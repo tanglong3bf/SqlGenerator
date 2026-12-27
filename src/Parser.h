@@ -4,7 +4,7 @@
  * the AST for SQL statement generation.
  *
  * @author tanglong3bf
- * @date 2026-12-26
+ * @date 2026-12-27
  */
 #pragma once
 
@@ -113,8 +113,11 @@ class Parser
      *
      * The rules are as follows:
      * @code{.ebnf}
-     * sql ::= [NormalText] {(sub_sql|print_expr|if_stmt|for_loop) [NormalText]}
+     * sql ::= [NormalText]
+     *         {(sub_sql|print_expr|bind_expr|if_stmt|for_loop) [NormalText]}
      * print_expr ::= "$" "{" expr "}"
+     * bind_expr ::= "#" "{" expr [":" bind_type] "}"
+     * bind_type ::= "int16" | "int" | "int64" | "double" | "bool" | "string"
      * expr ::= 'null' | Integer | String | Identifier {param_suffix}
      * param_suffix ::= "[" expr "]" | "." Identifier
      * sub_sql ::= "@" Identifier "(" [param_list] ")"
@@ -135,13 +138,13 @@ class Parser
      *              ")" sql "@" "endfor"
      *
      * // Regular expressions to express basic tokens.
-     * NormalText ::= [^@$]*
+     * NormalText ::= [^@$#]*
      * Identifier ::= [a-zA-Z0x80-0xff_][a-zA-Z0-90x80-0xff_]*
      * Integer ::= [1-9]\d*|0     // remove prefix '0'
      * String ::= "[^"]*"|'[^']*'
      * @endcode
      *
-     * @date 2026-12-25
+     * @date 2026-12-27
      * @since 0.0.1
      */
     // clang-format on
@@ -155,17 +158,21 @@ class Parser
      * argument are filled from the defaults given at construction.
      *
      * @param params A map of parameter names and their values.
+     * @param ctx The render context that collects values bound by #{}
+     * expressions in output order.
      * @return The final SQL statement with parameters substituted and sub-SQL
      * statements included.
-     * @date 2026-12-26
+     * @date 2026-12-27
      * @since 0.6.6
      */
-    std::string render(const ParamList &params) const;
+    std::string render(const ParamList &params, RenderContext &ctx) const;
 
   private:
     ASTNodePtr sql();
 
     ASTNodePtr printExpr();
+
+    ASTNodePtr bindExpr();
 
     ASTNodePtr expr();
 

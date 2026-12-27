@@ -60,6 +60,7 @@ target_sources(${PROJECT_NAME}
 plugins:
   - name: tl::sql::SqlGenerator
     config:
+      dialect: mysql
       sqls:
         # 简单的SQL语句可以直接编写
         count_user: SELECT COUNT(*) FROM user
@@ -93,7 +94,7 @@ plugins:
 
 ### 生成 SQL 语句
 
-你可以使用 `SqlGenerator` 类的 `getSql` 方法获取 SQL 语句。该方法接受 SQL 语句的名称和一个可选的参数列表。
+你可以使用 `SqlGenerator` 类的 `getSql` 方法获取 SQL 语句。该方法接受 SQL 语句的名称和一个可选的参数列表，返回 `PreparedSql` 对象：`sql`（语句文本）和 `values`（`#{}` 表达式绑定的值，按出现顺序；模板不含 `#{}` 时为空）。
 
 插件在启动时校验配置：配置非法、模板语法错误、子 SQL 引用未定义或存在循环引用，抛出 `std::runtime_error`。
 
@@ -112,7 +113,7 @@ int main()
         {
             auto sql = sqlGenerator->getSql("get_menu_with_submenu",
                                             {{"menu_id", 1}});
-            LOG_INFO << sql;
+            LOG_INFO << sql.sql;
         }
     });
     app().loadConfigFile("../config.yaml");
@@ -126,6 +127,8 @@ int main()
 定义 SQL 语句时，可以使用以下语法：
 
 - 参数替换：使用 `${paramName}` 进行参数替换。
+- 参数化绑定：使用 `#{paramName}` 将值绑定为语句参数而非直接拼接（同 MyBatis 的 `#{}`）。`getSql` 会将其替换为占位符，并把值按出现顺序收集到 `values` 中。占位符风格由配置项 `dialect` 决定：`mysql` 用 `?`，`pgsql` 用 `$n`（缺省为 `pgsql`）。
+  - 可选的类型标注 `#{expr:type}`，`type` 取 `int16`、`int`、`int64`、`double`、`bool`、`string`，决定绑定值的 C++ 类型（`int16_t`、`int32_t`、`int64_t`、`double`、`bool`、`std::string`）。不标注时类型跟随 JSON 值（整数绑为 `int64_t`）。PostgreSQL 的二进制绑定要求值宽度与列类型一致（如 `int4` 列用 `int` 标注、`int2` 列用 `int16` 标注），建议使用标注。
 - 包含子 SQL：使用 `@subSqlName(param1=value1, param2=value2)` 包含子 SQL 语句，可以传参。
   - `subSqlName(param = param)` 可以简写为 `subSqlName(param)` 。
 - 条件判断：使用 `@if(condition1) true_statement1 @elif(condition2) true_statement2 @else false_statement @endif` 进行条件判断。

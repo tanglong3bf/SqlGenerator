@@ -3,9 +3,10 @@
  * @brief Implementation of the Lexer class.
  *
  * @author tanglong3bf
- * @date 2026-12-25
+ * @date 2026-12-27
  */
 #include "Lexer.h"
+
 #include <stdexcept>
 #include <unordered_map>
 
@@ -18,7 +19,9 @@ Token Lexer::next()
     {
         if (parenDepth_ > 0)
         {
-            throw runtime_error("Unexpected end of template: unclosed expression at position " + std::to_string(pos_));
+            throw runtime_error(
+                "Unexpected end of template: unclosed expression at position " +
+                std::to_string(pos_));
         }
         return {Done};
     }
@@ -28,11 +31,13 @@ Token Lexer::next()
         {',', Comma},
         {'@', At},
         {'$', Dollar},
+        {'#', Hash},
         {'{', LBrace},
         {'}', RBrace},
         {'[', LBracket},
         {']', RBracket},
         {'.', Dot},
+        {':', Colon},
     };
     static const unordered_map<string, TokenType> keywordMap = {
         {"and", And},
@@ -56,14 +61,14 @@ Token Lexer::next()
         {
             cancelOnceLParen_ = true;
         }
-        if (c == '@' || c == '$')
+        if (c == '@' || c == '$' || c == '#')
         {
             ++parenDepth_;
             ++pos_;
             return {tokenMap.at(c)};
         }
         string value;
-        while (!done() && c != '@' && c != '$')
+        while (!done() && c != '@' && c != '$' && c != '#')
         {
             value += c;
             c = sql_[++pos_];
@@ -77,7 +82,9 @@ Token Lexer::next()
     }
     if (done())
     {
-        throw runtime_error("Unexpected end of template: unclosed expression at position " + std::to_string(pos_));
+        throw runtime_error(
+            "Unexpected end of template: unclosed expression at position " +
+            std::to_string(pos_));
     }
 
     // Single character token
@@ -87,6 +94,7 @@ Token Lexer::next()
             cancelOnceLParen_ = true;
             [[fallthrough]];
         case '$':
+        case '#':
             ++parenDepth_;
             goto label;
         case '(':
@@ -100,7 +108,9 @@ Token Lexer::next()
         case '}':
             if (--parenDepth_ < 0)
             {
-                throw runtime_error("Unmatched '" + string(1, c) + "' in expression at position " + std::to_string(pos_));
+                throw runtime_error("Unmatched '" + string(1, c) +
+                                    "' in expression at position " +
+                                    std::to_string(pos_));
             }
             [[fallthrough]];
         case ',':
@@ -108,6 +118,7 @@ Token Lexer::next()
         case '.':
         case '[':
         case ']':
+        case ':':
         label:
             return {tokenMap.at(sql_[pos_++])};
     }
@@ -172,9 +183,8 @@ Token Lexer::next()
     else if (isalpha(static_cast<unsigned char>(c)) || c == '_' || c & 0x80)
     {
         string identifier;
-        while (!done() &&
-               (isalnum(static_cast<unsigned char>(sql_[pos_])) ||
-                sql_[pos_] == '_' || sql_[pos_] & 0x80))
+        while (!done() && (isalnum(static_cast<unsigned char>(sql_[pos_])) ||
+                           sql_[pos_] == '_' || sql_[pos_] & 0x80))
         {
             identifier += sql_[pos_++];
         }
@@ -185,7 +195,9 @@ Token Lexer::next()
             {
                 if (--parenDepth_ < 0)
                 {
-                    throw runtime_error("Unmatched '@" + identifier + "' in expression at position " + std::to_string(pos_));
+                    throw runtime_error("Unmatched '@" + identifier +
+                                        "' in expression at position " +
+                                        std::to_string(pos_));
                 }
             }
             return {keywordMap.at(identifier)};

@@ -4,12 +4,14 @@
  * SQL generation and AST printing.
  *
  * @author tanglong3bf
- * @date 2026-12-26
+ * @date 2026-12-27
  */
 #include "AstNode.h"
 #include "Parser.h"
 #include <iostream>
+#include <limits>
 #include <stdexcept>
+#include <cstdint>
 
 using namespace ::std;
 using namespace ::tl::sql;
@@ -38,9 +40,9 @@ bool tl::sql::toBool(const ParamItem &value)
     return !json.empty();
 }
 
-string ASTNode::generateSql(const ParamList &params) const
+string ASTNode::generateSql(const ParamList &params, RenderContext &ctx) const
 {
-    auto value = getValue(params);
+    auto value = getValue(params, ctx);
     string result;
     if (value)
     {
@@ -72,12 +74,13 @@ string ASTNode::generateSql(const ParamList &params) const
     }
     if (nextSibling_)
     {
-        result += nextSibling_->generateSql(params);
+        result += nextSibling_->generateSql(params, ctx);
     }
     return result;
 }
 
-ParamItem VariableNode::getValue(const ParamList &params) const
+ParamItem VariableNode::getValue(const ParamList &params,
+                                 RenderContext &) const
 {
     if (params.count(name_) == 0)
     {
@@ -86,12 +89,13 @@ ParamItem VariableNode::getValue(const ParamList &params) const
     return params.at(name_);
 }
 
-ParamItem MemberNode::getValue(const ParamList &params) const
+ParamItem MemberNode::getValue(const ParamList &params,
+                               RenderContext &ctx) const
 {
-    auto value = left_->getValue(params);
+    auto value = left_->getValue(params, ctx);
     if (value && value->isObject())
     {
-        auto memberName = right_->getValue()->asString();
+        auto memberName = right_->getValue(params, ctx)->asString();
         if (value->isMember(memberName))
         {
             return (*value)[memberName];
@@ -100,15 +104,15 @@ ParamItem MemberNode::getValue(const ParamList &params) const
     return nullopt;
 }
 
-ParamItem ArrayNode::getValue(const ParamList &params) const
+ParamItem ArrayNode::getValue(const ParamList &params, RenderContext &ctx) const
 {
-    auto value = left_->getValue(params);
+    auto value = left_->getValue(params, ctx);
     if (!value || !(value->isArray() || value->isObject()))
     {
         return nullopt;
     }
     const auto &json = *value;
-    auto rightValue = right_->getValue(params);
+    auto rightValue = right_->getValue(params, ctx);
     if (json.isArray() && rightValue && rightValue->isIntegral())
     {
         auto index = rightValue->asInt64();
@@ -130,7 +134,82 @@ ParamItem ArrayNode::getValue(const ParamList &params) const
     return nullopt;
 }
 
-ParamItem SubSqlNode::getValue(const ParamList &params) const
+ParamItem BindExprNode::getValue(const ParamList &params,
+                                 RenderContext &ctx) const
+{
+    auto value = expr_->getValue(params, ctx);
+    // A missing operand binds an explicit NULL, like MyBatis.
+    const ParamValue &bound = value ? *value : ParamValue();
+    if (bound.isObject() || bound.isArray())
+    {
+        throw runtime_error("Cannot bind a JSON " +
+                            string(bound.isArray() ? "array" : "object") +
+                            " with #{...}. Pass a scalar value.");
+    }
+    SqlValue sqlValue;
+    if (bound.isNull())
+    {
+        sqlValue = nullptr;
+    }
+    else
+    {
+        switch (type_)
+        {
+            case BindType::Auto:
+                if (bound.isBool())
+                {
+                    sqlValue = bound.asBool();
+                }
+                else if (bound.isIntegral())
+                {
+                    sqlValue = bound.asInt64();
+                }
+                else if (bound.isNumeric())
+                {
+                    sqlValue = bound.asDouble();
+                }
+                else
+                {
+                    sqlValue = bound.asString();
+                }
+                break;
+            case BindType::Int16:
+            {
+                auto wide = bound.asInt64();
+                if (wide < std::numeric_limits<int16_t>::min() ||
+                    wide > std::numeric_limits<int16_t>::max())
+                {
+                    throw runtime_error("Value " + std::to_string(wide) +
+                                        " out of range for #{...:int16}.");
+                }
+                sqlValue = static_cast<int16_t>(wide);
+                break;
+            }
+            case BindType::Int32:
+                sqlValue = bound.asInt();
+                break;
+            case BindType::Int64:
+                sqlValue = bound.asInt64();
+                break;
+            case BindType::Double:
+                sqlValue = bound.asDouble();
+                break;
+            case BindType::Bool:
+                sqlValue = bound.asBool();
+                break;
+            case BindType::String:
+                sqlValue = bound.asString();
+                break;
+        }
+    }
+    ctx.values.push_back(std::move(sqlValue));
+    return ParamValue(ctx.dialect == Dialect::Pgsql
+                          ? "$" + std::to_string(ctx.values.size())
+                          : std::string("?"));
+}
+
+ParamItem SubSqlNode::getValue(const ParamList &params,
+                               RenderContext &ctx) const
 {
     if (!linked_)
     {
@@ -140,13 +219,13 @@ ParamItem SubSqlNode::getValue(const ParamList &params) const
     ParamList subParams;
     for (const auto &param : params_)
     {
-        auto paramValue = param.second->getValue(params);
+        auto paramValue = param.second->getValue(params, ctx);
         if (paramValue)
         {
             subParams.emplace(param.first, *paramValue);
         }
     }
-    return ParamValue(linked_->render(subParams));
+    return ParamValue(linked_->render(subParams, ctx));
 }
 
 void ASTNode::linkSubSql(const SubSqlResolver &resolve)
@@ -187,22 +266,22 @@ void ForLoopNode::linkSubSql(const SubSqlResolver &resolve)
     ASTNode::linkSubSql(resolve);
 }
 
-ParamItem AndNode::getValue(const ParamList &params) const
+ParamItem AndNode::getValue(const ParamList &params, RenderContext &ctx) const
 {
-    if (!toBool(left_->getValue(params)))
+    if (!toBool(left_->getValue(params, ctx)))
     {
         return ParamValue(false);
     }
-    return ParamValue(toBool(right_->getValue(params)));
+    return ParamValue(toBool(right_->getValue(params, ctx)));
 }
 
-ParamItem OrNode::getValue(const ParamList &params) const
+ParamItem OrNode::getValue(const ParamList &params, RenderContext &ctx) const
 {
-    if (toBool(left_->getValue(params)))
+    if (toBool(left_->getValue(params, ctx)))
     {
         return ParamValue(true);
     }
-    return ParamValue(toBool(right_->getValue(params)));
+    return ParamValue(toBool(right_->getValue(params, ctx)));
 }
 
 inline bool isNullSemantic(const ParamItem &opt)
@@ -210,10 +289,10 @@ inline bool isNullSemantic(const ParamItem &opt)
     return !opt || opt->isNull();
 }
 
-ParamItem EQNode::getValue(const ParamList &params) const
+ParamItem EQNode::getValue(const ParamList &params, RenderContext &ctx) const
 {
-    auto leftValue = left_->getValue(params);
-    auto rightValue = right_->getValue(params);
+    auto leftValue = left_->getValue(params, ctx);
+    auto rightValue = right_->getValue(params, ctx);
 
     bool leftNull = isNullSemantic(leftValue);
     bool rightNull = isNullSemantic(rightValue);
@@ -226,10 +305,10 @@ ParamItem EQNode::getValue(const ParamList &params) const
     return ParamValue(*leftValue == *rightValue);
 }
 
-ParamItem NEQNode::getValue(const ParamList &params) const
+ParamItem NEQNode::getValue(const ParamList &params, RenderContext &ctx) const
 {
-    auto leftValue = left_->getValue(params);
-    auto rightValue = right_->getValue(params);
+    auto leftValue = left_->getValue(params, ctx);
+    auto rightValue = right_->getValue(params, ctx);
 
     bool leftNull = isNullSemantic(leftValue);
     bool rightNull = isNullSemantic(rightValue);
@@ -242,32 +321,34 @@ ParamItem NEQNode::getValue(const ParamList &params) const
     return ParamValue(*leftValue != *rightValue);
 }
 
-ParamItem IfStmtNode::getValue(const ParamList &params) const
+ParamItem IfStmtNode::getValue(const ParamList &params,
+                               RenderContext &ctx) const
 {
-    auto condition = condition_->getValue(params);
+    auto condition = condition_->getValue(params, ctx);
     if (toBool(condition))
     {
-        return ifStmt_->generateSql(params);
+        return ifStmt_->generateSql(params, ctx);
     }
     for (const auto &elseIfStmt : elIfStmts_)
     {
-        auto elseIfCondition = elseIfStmt.first->getValue(params);
+        auto elseIfCondition = elseIfStmt.first->getValue(params, ctx);
         if (toBool(elseIfCondition))
         {
-            return elseIfStmt.second->generateSql(params);
+            return elseIfStmt.second->generateSql(params, ctx);
         }
     }
     if (elseStmt_)
     {
-        return elseStmt_->generateSql(params);
+        return elseStmt_->generateSql(params, ctx);
     }
     return nullopt;
 }
 
-ParamItem ForLoopNode::getValue(const ParamList &params) const
+ParamItem ForLoopNode::getValue(const ParamList &params,
+                                RenderContext &ctx) const
 {
     auto newParams = params;
-    auto collection = collection_->getValue(params);
+    auto collection = collection_->getValue(params, ctx);
     Json::Value collectionJson;
     if (collection)
     {
@@ -279,7 +360,7 @@ ParamItem ForLoopNode::getValue(const ParamList &params) const
         }
         collectionJson = *collection;
     }
-    auto separator = separator_ ? separator_->getValue(params) : nullopt;
+    auto separator = separator_ ? separator_->getValue(params, ctx) : nullopt;
     auto separatorStr = separator ? separator->asString() : "";
 
     auto setParamAndIndex = [this](ParamList &newParams,
@@ -293,10 +374,10 @@ ParamItem ForLoopNode::getValue(const ParamList &params) const
     };
     std::string result;
     auto appendResult =
-        [this, &result, &separatorStr](const ParamList &params,
-                                       const Json::Value &collectionJson,
-                                       const int i) {
-            result += loopBody_->generateSql(params);
+        [this, &result, &separatorStr, &ctx](const ParamList &params,
+                                             const Json::Value &collectionJson,
+                                             const int i) {
+            result += loopBody_->generateSql(params, ctx);
             if (static_cast<size_t>(i) + 1 != collectionJson.size())
             {
                 result += separatorStr;
@@ -479,7 +560,8 @@ void SubSqlNode::printInner(vector<int> indentFlags) const
                 "\033[0m"
              << endl;
 
-        indentFlags.emplace_back(1);  // 此值会被覆盖，随意设置
+        indentFlags.emplace_back(
+            1);  // This value will be overwitten, set at will.
         size_t i = 0;
         for (const auto &pair : params_)
         {
@@ -511,6 +593,18 @@ void NotNode::printInner(vector<int> indentFlags) const
          << endl;
     indentFlags.emplace_back(1);
     left_->print(indentFlags);
+}
+
+void BindExprNode::printInner(vector<int> indentFlags) const
+{
+    cout << "\033[38;5;208m"
+            "["
+         << nodeName()
+         << "]"
+            "\033[0m"
+         << endl;
+    indentFlags.emplace_back(1);
+    expr_->print(indentFlags);
 }
 
 void IfStmtNode::printInner(vector<int> indentFlags) const

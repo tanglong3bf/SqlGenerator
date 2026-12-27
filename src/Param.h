@@ -4,15 +4,17 @@
  * the boolean conversion helper.
  *
  * @author tanglong3bf
- * @date 2026-12-26
+ * @date 2026-12-27
  */
 #pragma once
 
-#include <cstdint>
 #include <json/value.h>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <variant>
+#include <vector>
+#include <cstdint>
 
 namespace tl::sql
 {
@@ -48,6 +50,71 @@ using ParamList = std::unordered_map<std::string, ParamValue>;
  * @since 0.5.2
  */
 using ParamItem = std::optional<ParamValue>;
+
+/**
+ * @enum Dialect
+ * @brief SQL dialect that decides the placeholder style of #{} expressions.
+ *
+ * @date 2026-12-26
+ * @since 0.8.0
+ */
+enum class Dialect
+{
+    Mysql,  ///< '?' positional placeholders
+    Pgsql   ///< '$1', '$2', ... numbered placeholders
+};
+
+/**
+ * @brief A value bindable to a #{} placeholder. Database drivers bind
+ * scalars only, so the type is fixed at compile time; JSON objects and
+ * arrays can never appear here. The int widths are kept apart because
+ * PostgreSQL binary binding requires the value width to match the column
+ * type; an #{} type annotation (e.g. #{id:int}) selects the width.
+ *
+ * @date 2026-12-27
+ * @since 0.8.0
+ */
+using SqlValue = std::variant<std::nullptr_t,
+                              bool,
+                              int16_t,
+                              int32_t,
+                              int64_t,
+                              double,
+                              std::string>;
+
+/**
+ * @struct RenderContext
+ * @brief Per-render state threaded through AST evaluation.
+ *
+ * It collects the values bound by #{} expressions in output order.
+ *
+ * @date 2026-12-27
+ * @since 0.8.0
+ */
+struct RenderContext
+{
+    Dialect dialect = Dialect::Pgsql;  ///< Placeholder style.
+    std::vector<SqlValue> values;      ///< Bound values, in output order.
+};
+
+/**
+ * @struct PreparedSql
+ * @brief A SQL statement and the values bound to its #{} placeholders.
+ *
+ * For templates without #{} expressions, values is empty and sql is the
+ * final statement. Otherwise pass sql to the driver and bind each value in
+ * values to its placeholder in order; the variant holds only driver-native
+ * scalar types, so e.g. drogon needs std::get per value, or its streaming
+ * SqlBinder with RawParameter to bind a runtime-sized values list.
+ *
+ * @date 2026-12-27
+ * @since 0.8.0
+ */
+struct PreparedSql
+{
+    std::string sql;               ///< SQL text containing the placeholders.
+    std::vector<SqlValue> values;  ///< Values bound to the placeholders.
+};
 
 /**
  * @brief Converts a ParamItem to a boolean value.

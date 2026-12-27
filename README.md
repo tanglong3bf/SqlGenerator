@@ -60,6 +60,7 @@ Here is an example of how to configure this plugin in Yaml file:
 plugins:
   - name: tl::sql::SqlGenerator
     config:
+      dialect: mysql
       sqls:
         # Directly write simple SQL statements
         count_user: SELECT COUNT(*) FROM user
@@ -93,7 +94,7 @@ plugins:
 
 ### Generating SQL Statements
 
-You can get SQL statements using the `getSql` method of the `SqlGenerator` class. This method accepts the name of the SQL statement and an optional map of parameters.
+You can get SQL statements using the `getSql` method of the `SqlGenerator` class. This method accepts the name of the SQL statement and an optional map of parameters, and returns a `PreparedSql` object: `sql` (the statement text) and `values` (the values bound by `#{}` expressions, in output order; empty if the template has none).
 
 The plugin validates the configuration at startup: an invalid configuration, a template syntax error, or an undefined or circular sub-SQL reference throws `std::runtime_error`.
 
@@ -112,7 +113,7 @@ int main()
         {
             auto sql = sqlGenerator->getSql("get_menu_with_submenu",
                                             {{"menu_id", 1}});
-            LOG_INFO << sql;
+            LOG_INFO << sql.sql;
         }
     });
     app().loadConfigFile("../config.yaml");
@@ -125,7 +126,9 @@ int main()
 
 The SQL statements are defined using a specific syntax:
 
-- Parameter Substitution: Use `$paramName` to substitute parameters.
+- Parameter Substitution: Use `${paramName}` to substitute parameters.
+- Parameterized Binding: Use `#{paramName}` to bind the value as a statement parameter instead of interpolating it (like `#{}` in MyBatis). `getSql` replaces it with a placeholder and collects the value into `values` in order. The placeholder style is set by the `dialect` config member: `mysql` uses `?`, `pgsql` uses `$n` (default is `pgsql`).
+  - Optional type annotation `#{expr:type}` with `type` in `int16`, `int`, `int64`, `double`, `bool`, `string` fixes the bound value's C++ type (`int16_t`, `int32_t`, `int64_t`, `double`, `bool`, `std::string`). Without an annotation the type follows the JSON value (integers bind as `int64_t`). Use annotations for PostgreSQL, whose binary binding requires the value width to match the column type (e.g. `int` for an `int4` column, `int16` for `int2`).
 - Sub-SQL Inclusion: Use `@subSqlName(param1=value1, param2=value2)` to include sub-SQL statements with parameters.
   - `subSqlName(param)` is a shorthand for `@subSqlName(param = param)`.
 - Conditional Statement: use `@if(condition1) true_statement1 @elif(condition2) true_statement2 @else false_statement @endif` for conditional statements.
