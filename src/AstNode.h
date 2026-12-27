@@ -322,7 +322,8 @@ class NullNode : public ASTNode
  * @brief The value type an #{} annotation requests for binding, written as
  * #{expr:int16} / #{expr:int} / #{expr:int64} / #{expr:double} /
  * #{expr:bool} / #{expr:string}. BindType::Auto (no annotation) derives the
- * type from the JSON value. The annotation exists because PostgreSQL binary
+ * type from the JSON value, binding integers as int32 unless the value
+ * exceeds its range. The annotation exists because PostgreSQL binary
  * binding needs the value width to match the column type, which only the
  * template author knows.
  *
@@ -331,7 +332,7 @@ class NullNode : public ASTNode
  */
 enum class BindType
 {
-    Auto,   ///< Derive from the JSON value type.
+    Auto,   ///< Derive from the JSON value type (integers: int32 default).
     Int16,  ///< Bind as smallint (matches PostgreSQL int2).
     Int32,  ///< Bind as int (matches PostgreSQL int4).
     Int64,  ///< Bind as bigint (matches PostgreSQL int8).

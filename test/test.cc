@@ -390,18 +390,18 @@ int main()
     expectPrepared(mysqlGen, "mysql placeholders", "bind",
                    {{"id", Json::Value(7)}, {"name", Json::Value("bob")}},
                    "SELECT * FROM users WHERE id = ? AND name = ?",
-                   {int64_t{7}, std::string("bob")});
+                   {int32_t{7}, std::string("bob")});
     expectPrepared(gen, "pgsql numbered placeholders", "bind",
                    {{"id", Json::Value(7)}, {"name", Json::Value("bob")}},
                    "SELECT * FROM users WHERE id = $1 AND name = $2",
-                   {int64_t{7}, std::string("bob")});
+                   {int32_t{7}, std::string("bob")});
     expectPrepared(mysqlGen, "dollar interpolation stays inline", "bind_mix",
                    {{"n", Json::Value(10)}, {"o", Json::Value(20)}},
-                   "LIMIT 10 OFFSET ?", {int64_t{20}});
+                   "LIMIT 10 OFFSET ?", {int32_t{20}});
     expectPrepared(mysqlGen, "binding inside loop", "bind_for", {{"xs", nums}},
-                   "?,?", {int64_t{1}, int64_t{2}});
+                   "?,?", {int32_t{1}, int32_t{2}});
     expectPrepared(gen, "binding inside loop (pgsql)", "bind_for",
-                   {{"xs", nums}}, "$1,$2", {int64_t{1}, int64_t{2}});
+                   {{"xs", nums}}, "$1,$2", {int32_t{1}, int32_t{2}});
     expectPrepared(mysqlGen, "binding in if branch", "bind_if",
                    {{"f", Json::Value(1)}, {"a", Json::Value("x")}},
                    "?", {std::string("x")});
@@ -411,7 +411,7 @@ int main()
     expectPrepared(mysqlGen, "missing param binds null", "bind_null", {},
                    "[?]", {nullptr});
     expectPrepared(mysqlGen, "binding inside sub-SQL", "bind_sub",
-                   {{"v", Json::Value(9)}}, "SELECT a=?", {int64_t{9}});
+                   {{"v", Json::Value(9)}}, "SELECT a=?", {int32_t{9}});
     expectPrepared(gen, "annotated bind types", "bind_typed",
                    {{"h", Json::Value(3)},
                     {"i", Json::Value(7)},

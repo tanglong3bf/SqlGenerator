@@ -128,7 +128,7 @@ int main()
 
 - 参数替换：使用 `${paramName}` 进行参数替换。
 - 参数化绑定：使用 `#{paramName}` 将值绑定为语句参数而非直接拼接（同 MyBatis 的 `#{}`）。`getSql` 会将其替换为占位符，并把值按出现顺序收集到 `values` 中。占位符风格由配置项 `dialect` 决定：`mysql` 用 `?`，`pgsql` 用 `$n`（缺省为 `pgsql`）。
-  - 可选的类型标注 `#{expr:type}`，`type` 取 `int16`、`int`、`int64`、`double`、`bool`、`string`，决定绑定值的 C++ 类型（`int16_t`、`int32_t`、`int64_t`、`double`、`bool`、`std::string`）。不标注时类型跟随 JSON 值（整数绑为 `int64_t`）。PostgreSQL 的二进制绑定要求值宽度与列类型一致（如 `int4` 列用 `int` 标注、`int2` 列用 `int16` 标注），建议使用标注。
+  - 可选的类型标注 `#{expr:type}`，`type` 取 `int16`、`int`、`int64`、`double`、`bool`、`string`，决定绑定值的 C++ 类型（`int16_t`、`int32_t`、`int64_t`、`double`、`bool`、`std::string`）。不标注时类型跟随 JSON 值（整数默认绑为 `int32_t`，超出范围才绑 `int64_t`）。PostgreSQL 的二进制绑定要求值宽度与列类型一致（如 `int4` 列用 `int` 标注、`int2` 列用 `int16` 标注），建议使用标注。
 - 包含子 SQL：使用 `@subSqlName(param1=value1, param2=value2)` 包含子 SQL 语句，可以传参。
   - `subSqlName(param = param)` 可以简写为 `subSqlName(param)` 。
 - 条件判断：使用 `@if(condition1) true_statement1 @elif(condition2) true_statement2 @else false_statement @endif` 进行条件判断。

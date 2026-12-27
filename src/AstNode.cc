@@ -162,7 +162,18 @@ ParamItem BindExprNode::getValue(const ParamList &params,
                 }
                 else if (bound.isIntegral())
                 {
-                    sqlValue = bound.asInt64();
+                    // Default to int (int32), the common column width;
+                    // fall back to int64 only when the value doesn't fit.
+                    auto wide = bound.asInt64();
+                    if (wide >= std::numeric_limits<int32_t>::min() &&
+                        wide <= std::numeric_limits<int32_t>::max())
+                    {
+                        sqlValue = static_cast<int32_t>(wide);
+                    }
+                    else
+                    {
+                        sqlValue = wide;
+                    }
                 }
                 else if (bound.isNumeric())
                 {
