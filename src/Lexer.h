@@ -9,8 +9,8 @@
 #pragma once
 
 #include "Token.h"
-#include <cstddef>
 #include <string>
+#include <cstddef>
 
 namespace tl::sql
 {

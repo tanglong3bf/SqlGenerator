@@ -4,7 +4,7 @@
  * used by the SQL generator.
  *
  * @author tanglong3bf
- * @date 2026-12-26
+ * @date 2026-12-27
  */
 #pragma once
 
@@ -67,14 +67,16 @@ class ASTNode
      * provided parameters.
      *
      * @param params A list of parameters to be used in SQL generation.
+     * @param ctx The render context that collects bound values in output
+     * order.
      * @return std::string The generated SQL string.
      * @throws std::runtime_error if a JSON object or array is interpolated
      *         into the SQL text.
      *
-     * @date 2026-12-26
+     * @date 2026-12-27
      * @since 0.0.1
      */
-    std::string generateSql(const ParamList &params = {}) const;
+    std::string generateSql(const ParamList &params, RenderContext &ctx) const;
 
     /**
      * @brief Gets the value of the node.
@@ -82,11 +84,13 @@ class ASTNode
      * This method returns the value of the node.
      *
      * @param params A list of parameters that may affect the node's value.
+     * @param ctx The render context that collects bound values in output
+     * order.
      * @return ParamItem The value of the node.
      *
      * @since 0.0.1
      */
-    virtual ParamItem getValue(const ParamList &params = {}) const = 0;
+    virtual ParamItem getValue(const ParamList &params, RenderContext &ctx) const = 0;
 
     /**
      * @brief Links sub-SQL references in this node subtree to their Parsers.
@@ -174,7 +178,7 @@ class NormalTextNode : public ASTNode
      *
      * @return ParamItem The text content of the node.
      */
-    virtual ParamItem getValue(const ParamList & = {}) const override
+    virtual ParamItem getValue(const ParamList &, RenderContext &) const override
     {
         return ParamValue(text_);
     }
@@ -216,7 +220,7 @@ class NumberNode : public ASTNode
      *
      * @return ParamItem The integer value of the node.
      */
-    virtual ParamItem getValue(const ParamList & = {}) const override
+    virtual ParamItem getValue(const ParamList &, RenderContext &) const override
     {
         return ParamValue(value_);
     }
@@ -258,7 +262,7 @@ class StringNode : public ASTNode
      *
      * @return ParamItem The string value of the node.
      */
-    virtual ParamItem getValue(const ParamList & = {}) const override
+    virtual ParamItem getValue(const ParamList &, RenderContext &) const override
     {
         return ParamValue(value_);
     }
@@ -300,7 +304,7 @@ class NullNode : public ASTNode
      *
      * @return ParamItem std::nullopt, indicating no value.
      */
-    virtual ParamItem getValue(const ParamList & = {}) const override
+    virtual ParamItem getValue(const ParamList &, RenderContext &) const override
     {
         return std::nullopt;
     }
@@ -311,6 +315,77 @@ class NullNode : public ASTNode
     {
         return "NullNode";
     }
+};
+
+/**
+ * @enum BindType
+ * @brief The value type an #{} annotation requests for binding, written as
+ * #{expr:int16} / #{expr:int} / #{expr:int64} / #{expr:double} /
+ * #{expr:bool} / #{expr:string}. BindType::Auto (no annotation) derives the
+ * type from the JSON value. The annotation exists because PostgreSQL binary
+ * binding needs the value width to match the column type, which only the
+ * template author knows.
+ *
+ * @date 2026-12-27
+ * @since 0.8.0
+ */
+enum class BindType
+{
+    Auto,   ///< Derive from the JSON value type.
+    Int16,  ///< Bind as smallint (matches PostgreSQL int2).
+    Int32,  ///< Bind as int (matches PostgreSQL int4).
+    Int64,  ///< Bind as bigint (matches PostgreSQL int8).
+    Double, ///< Bind as double precision.
+    Bool,   ///< Bind as boolean.
+    String  ///< Bind as text.
+};
+
+/**
+ * @class BindExprNode
+ *
+ * @brief Represents a #{} bind expression node in the AST.
+ *
+ * It evaluates its operand and appends the value to the render context
+ * instead of interpolating it, returning the placeholder text that takes the
+ * value's place in the statement.
+ *
+ * @date 2026-12-27
+ * @since 0.8.0
+ */
+class BindExprNode : public ASTNode
+{
+  public:
+    BindExprNode(const ASTNodePtr &expr, BindType type = BindType::Auto)
+        : expr_(expr), type_(type)
+    {
+    }
+
+    virtual ~BindExprNode() = default;
+
+  public:
+    /**
+     * @brief Binds the operand's value and returns the placeholder text.
+     *
+     * @param params A list of parameters used to resolve the operand.
+     * @param ctx The render context that collects bound values in output
+     * order.
+     * @return ParamItem "?" for Dialect::Mysql, "$n" for Dialect::Pgsql.
+     * @throws std::runtime_error when the operand evaluates to a JSON object
+     *         or array, or cannot convert to the annotated bind type.
+     */
+    virtual ParamItem getValue(const ParamList &params,
+                               RenderContext &ctx) const override;
+
+    virtual void printInner(std::vector<int> indentFlags) const override;
+
+    virtual std::string nodeName() const override
+    {
+        return "BindExprNode";
+    }
+
+  private:
+    ASTNodePtr expr_;  ///< The expression whose value is bound.
+    BindType type_;    ///< Requested bind type (Auto = from JSON type).
 };
 
 /**
@@ -343,10 +418,11 @@ class VariableNode : public ASTNode
      *
      * @param params A list of parameters containing variable names and their
      * values.
+     * @param ctx The render context of the current rendering.
      * @return ParamItem The value of the variable, or std::nullopt if not
      * found.
      */
-    virtual ParamItem getValue(const ParamList &params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params, RenderContext &ctx) const override;
 
     virtual void printInner(std::vector<int> indentFlags) const override;
 
@@ -440,9 +516,10 @@ class MemberNode : public BinaryOpNode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the object or member).
+     * @param ctx The render context of the current rendering.
      * @return ParamItem The value of the member.
      */
-    virtual ParamItem getValue(const ParamList &params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params, RenderContext &ctx) const override;
 
     virtual std::string nodeName() const override
     {
@@ -481,9 +558,10 @@ class ArrayNode : public BinaryOpNode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the array or index).
+     * @param ctx The render context of the current rendering.
      * @return ParamItem The value of the array element.
      */
-    virtual ParamItem getValue(const ParamList &params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params, RenderContext &ctx) const override;
 
     virtual std::string nodeName() const override
     {
@@ -524,13 +602,15 @@ class SubSqlNode : public ASTNode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the sub-SQL query).
+     * @param ctx The render context that also collects values bound by the
+     * sub-SQL body.
      * @return ParamItem The sub-SQL query as a string.
      * @throws std::logic_error if the node was not linked before rendering.
      *
      * @date 2026-12-26
      * @since 0.5.2
      */
-    virtual ParamItem getValue(const ParamList &params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params, RenderContext &ctx) const override;
 
     /**
      * @brief Binds this node (and nested sub-SQL parameters) to target
@@ -585,14 +665,16 @@ class NotNode : public LogicalOpCode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operand).
+     * @param ctx The render context of the current rendering.
      * @return ParamItem a JSON bool: true if the operand's value is false,
      * false otherwise (an int 1/0 before 0.7.0).
      *
      * @see toBool
      */
-    virtual ParamItem getValue(const ParamList &params = {}) const override
+    virtual ParamItem getValue(const ParamList &params,
+                               RenderContext &ctx) const override
     {
-        return ParamValue(!toBool(left_->getValue(params)));
+        return ParamValue(!toBool(left_->getValue(params, ctx)));
     }
 
     virtual void printInner(std::vector<int> indentFlags) const override;
@@ -633,12 +715,13 @@ class AndNode : public LogicalOpCode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operands).
+     * @param ctx The render context of the current rendering.
      * @return ParamItem a JSON bool: true if both operands' values are true,
      * false otherwise (an int 1/0 before 0.7.0).
      *
      * @see toBool
      */
-    virtual ParamItem getValue(const ParamList &params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params, RenderContext &ctx) const override;
 
     virtual std::string nodeName() const override
     {
@@ -676,12 +759,13 @@ class OrNode : public LogicalOpCode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operands).
+     * @param ctx The render context of the current rendering.
      * @return ParamItem a JSON bool: true if at least one operand's value is
      * true, false otherwise (an int 1/0 before 0.7.0).
      *
      * @see toBool
      */
-    virtual ParamItem getValue(const ParamList &params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params, RenderContext &ctx) const override;
 
     virtual std::string nodeName() const override
     {
@@ -718,11 +802,12 @@ class EQNode : public BinaryOpNode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operands).
+     * @param ctx The render context of the current rendering.
      * @return ParamItem a JSON bool: true if the operands are equal, false
      * otherwise (an int 1/0 before 0.7.0). Numeric values compare equal across
      * int/double representations.
      */
-    virtual ParamItem getValue(const ParamList &params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params, RenderContext &ctx) const override;
 
     virtual std::string nodeName() const override
     {
@@ -759,11 +844,12 @@ class NEQNode : public BinaryOpNode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the operands).
+     * @param ctx The render context of the current rendering.
      * @return ParamItem a JSON bool: true if the operands are not equal, false
      * otherwise (an int 1/0 before 0.7.0). Numeric values compare equal across
      * int/double representations.
      */
-    virtual ParamItem getValue(const ParamList &params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params, RenderContext &ctx) const override;
 
     virtual std::string nodeName() const override
     {
@@ -804,10 +890,12 @@ class IfStmtNode : public ASTNode
      *
      * @param params A list of parameters (used to resolve variable values in
      * the condition, if-statement, or else-statement).
+     * @param ctx The render context that also collects values bound inside
+     * the chosen branch.
      * @return ParamItem The value of the if-statement or else-statement based
      * on the condition.
      */
-    virtual ParamItem getValue(const ParamList &params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params, RenderContext &ctx) const override;
 
     virtual void linkSubSql(const SubSqlResolver &resolve) override;
 
@@ -884,9 +972,11 @@ class ForLoopNode : public ASTNode
      * generated SQL is concatenated with the separator string.
      *
      * @param params A list of parameters to be used in evaluating the loop.
+     * @param ctx The render context that also collects values bound in each
+     * iteration.
      * @return A ParamItem containing the generated SQL string for the loop.
      */
-    virtual ParamItem getValue(const ParamList &params = {}) const override;
+    virtual ParamItem getValue(const ParamList &params, RenderContext &ctx) const override;
 
     virtual void linkSubSql(const SubSqlResolver &resolve) override;
 

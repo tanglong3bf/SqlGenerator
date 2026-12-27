@@ -3,9 +3,10 @@
  * @brief Implementation of the Parser class.
  *
  * @author tanglong3bf
- * @date 2026-12-26
+ * @date 2026-12-27
  */
 #include "Parser.h"
+
 #include <drogon/utils/Utilities.h>
 #include <array>
 #include <iostream>
@@ -20,7 +21,7 @@ void Parser::printTokens()
     reset();
     size_t parenDepth = 0;
     auto printToken = [&parenDepth](const Token &token) {
-        std::array<string, 31> colors{
+        std::array<string, 33> colors{
             "\033[38;5;46m",   // NormalText
             "\033[38;5;208m",  // At
             "\033[38;5;105m",  // Identifier
@@ -31,11 +32,13 @@ void Parser::printTokens()
             "\033[38;5;105m",  // Comma
             "\033[38;5;105m",  // RParen
             "\033[38;5;208m",  // Dollar
+            "\033[38;5;208m",  // Hash
             "\033[38;5;105m",  // LBrace
             "\033[38;5;105m",  // RBrace
             "\033[38;5;105m",  // Dot
             "\033[38;5;105m",  // LBracket
             "\033[38;5;105m",  // RBracket
+            "\033[38;5;105m",  // Colon
             "\033[38;5;201m",  // If
             "\033[38;5;208m",  // And
             "\033[38;5;196m",  // Or
@@ -126,21 +129,22 @@ void Parser::build()
     }
 }
 
-string Parser::render(const ParamList &params) const
+string Parser::render(const ParamList &params, RenderContext &ctx) const
 {
     if (defaults_.empty())
     {
-        return root_->generateSql(params);
+        return root_->generateSql(params, ctx);
     }
     ParamList merged = params;
     for (const auto &def : defaults_)
     {
         merged.emplace(def.first, def.second);
     }
-    return root_->generateSql(merged);
+    return root_->generateSql(merged, ctx);
 }
 
-// sql ::= [NormalText] {(sub_sql|print_expr|if_stmt|for_loop) [NormalText]}
+// sql ::= [NormalText]
+//         {(sub_sql|print_expr|bind_expr|if_stmt|for_loop) [NormalText]}
 // An empty statement block yields an empty text node instead of nullptr, so
 // that it renders to an empty string without null checks at every consumer.
 ASTNodePtr Parser::sql()
@@ -189,6 +193,10 @@ ASTNodePtr Parser::sql()
         {
             addNode(printExpr());
         }
+        else if (ahead_[0].type() == Hash)
+        {
+            addNode(bindExpr());
+        }
         else
         {
             return head ? head : make_shared<NormalTextNode>("");
@@ -210,6 +218,52 @@ ASTNodePtr Parser::printExpr()
     auto result = expr();
     match(RBrace);
     return result;
+}
+
+// bind_expr ::= "#" "{" expr [":" bind_type] "}"
+ASTNodePtr Parser::bindExpr()
+{
+    match(Hash);
+    match(LBrace);
+    auto result = expr();
+    auto type = BindType::Auto;
+    if (ahead_[0].type() == Colon)
+    {
+        match(Colon);
+        auto typeName = match(Identifier);
+        if (typeName == "int16")
+        {
+            type = BindType::Int16;
+        }
+        else if (typeName == "int")
+        {
+            type = BindType::Int32;
+        }
+        else if (typeName == "int64")
+        {
+            type = BindType::Int64;
+        }
+        else if (typeName == "double")
+        {
+            type = BindType::Double;
+        }
+        else if (typeName == "bool")
+        {
+            type = BindType::Bool;
+        }
+        else if (typeName == "string")
+        {
+            type = BindType::String;
+        }
+        else
+        {
+            throw runtime_error("Unknown bind type '" + typeName +
+                                "' in #{} near position " +
+                                std::to_string(lexer_.position()) + ".");
+        }
+    }
+    match(RBrace);
+    return make_shared<BindExprNode>(result, type);
 }
 
 // expr ::= 'null' | Integer | String | Identifier {param_suffix}
@@ -239,9 +293,9 @@ ASTNodePtr Parser::expr()
         }
         return variableNode;
     }
-    throw runtime_error("Invalid expression. Unexpected token: " +
-                        describeToken(ahead_[0]) + " near position " +
-                        std::to_string(lexer_.position()) + ".");
+    throw runtime_error(
+        "Invalid expression. Unexpected token: " + describeToken(ahead_[0]) +
+        " near position " + std::to_string(lexer_.position()) + ".");
 }
 
 // param_suffix ::= "[" expr "]" | "." Identifier

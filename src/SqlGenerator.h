@@ -8,8 +8,8 @@
  * class. Users only need to include this single file.
  *
  * @author tanglong3bf
- * @date 2026-12-26
- * @version 0.7.1
+ * @date 2026-12-27
+ * @version 0.8.0
  *
  * This header file contains the declarations for the SqlGenerator library,
  * including the Token, Lexer, Parser, and SqlGenerator classes. The
@@ -87,15 +87,18 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
      * @param name The name of the SQL statement to retrieve.
      * @param params A map of parameter names and their values (default is an
      * empty map).
-     * @return The SQL statement with parameters substituted.
+     * @return A PreparedSql: the statement with ${} substituted, the #{}
+     * expressions replaced by placeholders ('?' or '$n' per the 'dialect'
+     * config member, default pgsql), and the bound values in output order.
+     * For templates without #{}, values is empty.
      *
      * @note All parsers are built in initAndStart. This method only reads the
      * cached ASTs and never modifies shared state, so it is thread-safe.
      *
-     * @date 2026-12-24
+     * @date 2026-12-26
      * @since 0.0.1
      */
-    std::string getSql(const std::string &name,
+    PreparedSql getSql(const std::string &name,
                        const ParamList &params = {}) const;
 
   private:
@@ -103,10 +106,13 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
      * @brief Retrieves the main SQL statement by name.
      * @param name The name of the main SQL statement.
      * @param params A map of parameter names and their values.
+     * @param ctx The render context that collects values bound by #{}
+     * expressions.
      * @return The main SQL statement with parameters substituted.
      */
     std::string getMainSql(const std::string &name,
-                           const ParamList &params) const;
+                           const ParamList &params,
+                           RenderContext &ctx) const;
 
     /**
      * @brief Retrieves a sub-SQL statement by name.
@@ -114,22 +120,28 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
      * statement.
      * @param subSqlName The name of the sub-SQL statement.
      * @param params A map of parameter names and their values.
+     * @param ctx The render context that collects values bound by #{}
+     * expressions.
      * @return The sub-SQL statement with parameters substituted.
      *
      * @note Default parameters of the sub-SQL are merged by the Parser itself.
      */
     std::string getSubSql(const std::string &name,
                           const std::string &subSqlName,
-                          const ParamList &params) const;
+                          const ParamList &params,
+                          RenderContext &ctx) const;
 
     /**
      * @brief Retrieves a simple SQL statement by name.
      * @param name The name of the simple SQL statement.
      * @param params A map of parameter names and their values.
+     * @param ctx The render context that collects values bound by #{}
+     * expressions.
      * @return The simple SQL statement with parameters substituted.
      */
     std::string getSimpleSql(const std::string &name,
-                             const ParamList &params) const;
+                             const ParamList &params,
+                             RenderContext &ctx) const;
 
     /**
      * @brief Builds the parser of every SQL statement and sub-SQL statement
@@ -166,6 +178,9 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
 
   private:
     Json::Value sqls_;  ///< The JSON object containing SQL statements.
+    Dialect dialect_{
+        Dialect::Pgsql};  ///< Placeholder style of #{} expressions, from the
+                          ///< 'dialect' config member.
     std::unordered_map<std::string, std::unordered_map<std::string, Parser>>
         parsers_;  ///< Map of parsers for each SQL statement and sub-SQL
                    ///< statement. Built in initAndStart and read-only
@@ -185,8 +200,8 @@ class SqlGenerator : public drogon::Plugin<SqlGenerator>
  * statements, which can be defined in a JSON configuration file. This allows
  * for more flexible and modular SQL statement generation.
  *
- * The code is structured around three main classes: `Token`, `Lexer`, and
- * `Parser`.
+ * The code is structured around four main classes: `Token`, `Lexer`, `Parser`,
+ * and `ASTNode`.
  * - `Token` represents a single token in the SQL statement.
  * - `Lexer` is responsible for breaking down the SQL statement into tokens.
  * - `Parser` processes the tokens to generate the final SQL statement,

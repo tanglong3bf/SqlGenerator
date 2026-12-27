@@ -4,7 +4,7 @@
  * the SQL generator lexer and parser.
  *
  * @author tanglong3bf
- * @date 2026-12-24
+ * @date 2026-12-27
  */
 #pragma once
 
@@ -37,17 +37,19 @@ enum TokenType
     Comma,       ///< ','
     RParen,      ///< ')'
     Dollar,      ///< '$'
+    Hash,        ///< '#'
     LBrace,      ///< '{'
     RBrace,      ///< '}'
     Dot,         ///< '.'
     LBracket,    ///< '['
     RBracket,    ///< ']'
+    Colon,       ///< ':' (bind type annotation, e.g. #{id:int})
     If,          ///< 'if'
     And,         ///< 'and', '&&'
     Or,          ///< 'or', '||'
     Not,         ///< 'not', '!'
     EQ,          ///< '=='
-    NEQ,         ///< '!=',
+    NEQ,         ///< '!='
     Null,        ///< 'null'
     Else,        ///< 'else'
     ElIf,        ///< 'elif'
@@ -56,7 +58,7 @@ enum TokenType
     Separator,   ///< 'separator'
     In,          ///< 'in'
     EndFor,      ///< 'endfor'
-    Done,        ///< All token is processed.
+    Done,        ///< All tokens are processed.
     Unknown      ///< An unknown token type.
 };
 
@@ -85,11 +87,13 @@ inline std::string to_string(TokenType type)
         TOKEN_TYPE_CASE(Comma);
         TOKEN_TYPE_CASE(RParen);
         TOKEN_TYPE_CASE(Dollar);
+        TOKEN_TYPE_CASE(Hash);
         TOKEN_TYPE_CASE(LBrace);
         TOKEN_TYPE_CASE(RBrace);
         TOKEN_TYPE_CASE(Dot);
         TOKEN_TYPE_CASE(LBracket);
         TOKEN_TYPE_CASE(RBracket);
+        TOKEN_TYPE_CASE(Colon);
         TOKEN_TYPE_CASE(If);
         TOKEN_TYPE_CASE(And);
         TOKEN_TYPE_CASE(Or);

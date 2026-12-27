@@ -3,14 +3,15 @@
  * @brief Implementation file for the SqlGenerator plugin class.
  *
  * @author tanglong3bf
- * @date 2026-12-26
- * @version 0.7.1
+ * @date 2026-12-27
+ * @version 0.8.0
  *
  * This implementation file contains the definitions of the SqlGenerator plugin
  * class. The SqlGenerator class allows for flexible and modular SQL statement
  * generation by supporting parameter substitution and sub-SQL inclusion.
  */
 #include "SqlGenerator.h"
+
 #include <algorithm>
 #include <functional>
 #include <stdexcept>
@@ -31,6 +32,29 @@ void SqlGenerator::initAndStart(const Json::Value &config)
     {
         throw runtime_error("SqlGenerator: 'sqls' must be an object.");
     }
+    dialect_ = Dialect::Pgsql;
+    if (config.isMember("dialect"))
+    {
+        const auto &dialectJson = config["dialect"];
+        if (!dialectJson.isString())
+        {
+            throw runtime_error("SqlGenerator: 'dialect' must be a string.");
+        }
+        const string dialectName = dialectJson.asString();
+        if (dialectName == "pgsql")
+        {
+            dialect_ = Dialect::Pgsql;
+        }
+        else if (dialectName == "mysql")
+        {
+            dialect_ = Dialect::Mysql;
+        }
+        else
+        {
+            throw runtime_error("SqlGenerator: unknown dialect '" +
+                                dialectName + "'. Use 'mysql' or 'pgsql'.");
+        }
+    }
     buildParsers();
 }
 
@@ -45,8 +69,8 @@ void SqlGenerator::requireParser(const string &name,
     }
     if (it->second.find(subSqlName) == it->second.end())
     {
-        throw runtime_error("SQL '" + name + "' has no sub-SQL '" +
-                            subSqlName + "'.");
+        throw runtime_error("SQL '" + name + "' has no sub-SQL '" + subSqlName +
+                            "'.");
     }
 }
 
@@ -64,33 +88,43 @@ void SqlGenerator::printAST(const string &name, const string &subSqlName)
     parsers_.at(name).at(subSqlName).printAST();
 }
 
-string SqlGenerator::getSql(const string &name, const ParamList &params) const
+PreparedSql SqlGenerator::getSql(const string &name,
+                                 const ParamList &params) const
 {
-    return getMainSql(name, params);
+    RenderContext ctx;
+    ctx.dialect = dialect_;
+    PreparedSql prepared;
+    prepared.sql = getMainSql(name, params, ctx);
+    prepared.values = std::move(ctx).values;
+    return prepared;
 }
 
-string SqlGenerator::getMainSql(const string &name, const ParamList &params) const
+string SqlGenerator::getMainSql(const string &name,
+                                const ParamList &params,
+                                RenderContext &ctx) const
 {
     if (sqls_[name].isString())
     {
-        return getSimpleSql(name, params);
+        return getSimpleSql(name, params, ctx);
     }
-    return getSubSql(name, "main", params);
+    return getSubSql(name, "main", params, ctx);
 }
 
 string SqlGenerator::getSubSql(const string &name,
                                const string &subSqlName,
-                               const ParamList &params) const
+                               const ParamList &params,
+                               RenderContext &ctx) const
 {
     requireParser(name, subSqlName);
-    return parsers_.at(name).at(subSqlName).render(params);
+    return parsers_.at(name).at(subSqlName).render(params, ctx);
 }
 
 string SqlGenerator::getSimpleSql(const string &name,
-                                  const ParamList &params) const
+                                  const ParamList &params,
+                                  RenderContext &ctx) const
 {
     requireParser(name, "main");
-    return parsers_.at(name).at("main").render(params);
+    return parsers_.at(name).at("main").render(params, ctx);
 }
 
 void SqlGenerator::buildParsers()
@@ -128,8 +162,9 @@ void SqlGenerator::buildParsers()
                     if (subSqlJson.isMember("params") &&
                         subSqlJson["params"].isObject())
                     {
-                        const auto &paramsJson = subSqlJson["params"];
-                        for (const auto &paramName : paramsJson.getMemberNames())
+                        auto &paramsJson = subSqlJson["params"];
+                        for (const auto &paramName :
+                             paramsJson.getMemberNames())
                         {
                             defaults.emplace(paramName, paramsJson[paramName]);
                         }
@@ -198,8 +233,7 @@ void SqlGenerator::linkParsers()
         // that would otherwise recurse infinitely at render time.
         unordered_map<string, int> state;
         vector<string> path;
-        function<void(const string &)> detectCycle = [&](const string &sub)
-        {
+        function<void(const string &)> detectCycle = [&](const string &sub) {
             state[sub] = 1;
             path.push_back(sub);
             for (const auto &ref : nameParsers.at(sub).subSqlRefs())
